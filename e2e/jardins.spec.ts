@@ -28,4 +28,10 @@ test('disponibilité par semaine : une ligne par planche, m² libres par semaine
   await expect(grille).toBeVisible()
   await expect(grille.getByRole('columnheader', { name: /S1$/ }).first()).toBeVisible()
   await expect(page.getByText(/Aucun dépassement sur la période|en dépassement/)).toBeVisible()
+  // Indicateur : m² occupés puis % occupé
+  const ind = page.getByRole('radiogroup', { name: 'Indicateur' })
+  await ind.getByRole('radio', { name: 'm² occupés' }).click()
+  await expect(page.getByText(/^m² occupés par planche/)).toBeVisible()
+  await ind.getByRole('radio', { name: '% occupé' }).click()
+  await expect(page.getByText(/^% occupé par planche/)).toBeVisible()
 })
