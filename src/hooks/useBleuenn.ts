@@ -122,7 +122,12 @@ export function useBleuenn() {
     ])
     const seasonPlantings = lire(plRes, 'les plantations de la saison', [] as PlantingFull[])
     const toutesFerme = farmId ? lire(farmPlRes, 'les plantations de la ferme', [] as PlantingFull[]) : seasonPlantings
-    setGardens(lire(garRes, 'les jardins', [] as Garden[]))
+    // Planches triées par numéro (PL 2 avant PL 10), dans tous les écrans
+    const ordreNaturel = new Intl.Collator('fr', { numeric: true, sensitivity: 'base' })
+    setGardens(lire(garRes, 'les jardins', [] as Garden[]).map(g => ({
+      ...g,
+      planches: [...(g.planches || [])].sort((a: { name: string }, b: { name: string }) => ordreNaturel.compare(a.name, b.name)),
+    })))
     // Hors prévisionnel (CA, disponibilités, semis…) : floraison à renseigner
     setPlantings(avecDatesDeRecolte(seasonPlantings))
     setFarmPlantings(avecDatesDeRecolte(toutesFerme))

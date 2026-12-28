@@ -14,7 +14,7 @@ import {
 } from '@/components/plantings/Occupation'
 import {
   ajouterJours, ajouterMois, premiereRecolte, chevauche, cycleDe, delaiAConfirmer, estDateValide, floraisonARenseigner, estSansFin, fenetreMensuelle, formatJourMois, formatMois,
-  phraseOccupation, premierDuMois, segmentsOccupation, surfaceOccupeeLe, type Intervalle,
+  phraseOccupation, segmentsOccupation, surfaceOccupeeLe, type Intervalle,
 } from '@/lib/domain'
 import { CycleBadge } from '@/components/plantings/Cycle'
 import { useIntent } from '@/components/shell/ui-context'
@@ -258,26 +258,36 @@ export default function Gardens({ ctx }: { ctx: any }) {
   const sansFloraison: PlantingFull[] = ctx.plantingsFloraisonManquante || []
   const activeSeasonId: string | undefined = ctx.activeSeason?.id
   const today: string = ctx.today
-  // « Plantations en cours » : 12 mois à venir, sans les plantations terminées.
-  // « Aussi l'an dernier » : la frise remonte 12 mois, les anciennes en petit et grisées.
+  // Frises sur une ANNÉE CIVILE (janvier à décembre), celle de la saison active par
+  // défaut ; « 12 mois à venir » reste disponible. « Aussi l'an dernier » remonte
+  // 12 mois de plus : les plantations terminées avant la période en petit et grisées.
+  const anneeCourante = Number(today.slice(0, 4))
+  const anneeSaison: number = Number(ctx.activeSeason?.year) || anneeCourante
+  const annees: number[] = Array.from(new Set<number>([
+    anneeCourante, anneeSaison,
+    ...((ctx.seasons || []) as { year?: number }[]).map(x => Number(x.year)).filter(Number.isInteger),
+  ])).sort((a, b) => a - b)
+  const [periode, setPeriode] = useState<string>(String(anneeSaison))
   const [vue, setVue] = useState<'en-cours' | 'an-dernier'>('en-cours')
   const aussiAnDernier = vue === 'an-dernier'
-  const fenetreFutur = fenetreMensuelle(today, 12)
+  const fenetreBase: Intervalle = periode === 'glissant'
+    ? fenetreMensuelle(today, 12)
+    : { debut: `${periode}-01-01`, fin: `${periode}-12-31` }
   const fenetre: Intervalle = aussiAnDernier
-    ? { debut: premierDuMois(ajouterMois(today, -12)), fin: fenetreFutur.fin }
-    : fenetreFutur
-  /** A quitté la planche avant aujourd'hui ; une vivace en place ne l'est jamais. */
-  const ancienne = (p: PlantingFull) => { const per = periodeSure(p); return !!per && per.fin < today }
+    ? { debut: ajouterMois(fenetreBase.debut, -12), fin: fenetreBase.fin }
+    : fenetreBase
+  /** Terminée avant la période affichée ; une vivace en place ne l'est jamais. */
+  const ancienne = (p: PlantingFull) => { const per = periodeSure(p); return !!per && per.fin < fenetreBase.debut }
   const anneeRef = Number(today.slice(0, 4))
   const totalM2 = gardens.reduce((s, g) => s + g.surface_m2, 0)
 
   const getPlanchePlantings = (plancheId: string) =>
     farmPlantings.filter(p => p.planche_id === plancheId)
 
-  // Conflits de surface sur les 12 mois affichés, toutes planches
+  // Conflits de surface sur la période affichée, toutes planches
   const conflitsParPlanche = new Map<string, ReturnType<typeof conflitsPlanche>>()
   for (const g of gardens) for (const pl of (g.planches || [])) {
-    const c = conflitsPlanche(pl, getPlanchePlantings(pl.id), fenetreFutur)
+    const c = conflitsPlanche(pl, getPlanchePlantings(pl.id), fenetreBase)
     if (c.length) conflitsParPlanche.set(pl.id, c)
   }
   const nbPlanchesEnConflit = conflitsParPlanche.size
@@ -322,8 +332,12 @@ export default function Gardens({ ctx }: { ctx: any }) {
             <span className="font-semibold">Frises de {formatMois(fenetre.debut)} à {formatMois(fenetre.fin)}</span>
             <span className="text-fg-muted"> : les jardins et planches durent d’une saison à l’autre.</span>
           </p>
+          <Select aria-label="Période des frises" value={periode} onChange={e => setPeriode(e.target.value)} className="lg:w-44">
+            {annees.map(a => <option key={a} value={String(a)}>Année {a}</option>)}
+            <option value="glissant">12 mois à venir</option>
+          </Select>
           <Segmented label="Plantations affichées" value={vue} onChange={setVue} size="sm" className="lg:w-auto"
-            options={[{ value: 'en-cours', label: 'Plantations en cours' }, { value: 'an-dernier', label: 'Aussi l’an dernier' }]} />
+            options={[{ value: 'en-cours', label: 'Plantations de la période' }, { value: 'an-dernier', label: 'Aussi l’an dernier' }]} />
           <div className="lg:ml-auto"><LegendeFrise activeSeasonName={ctx.activeSeason?.name} anciennes={aussiAnDernier} /></div>
         </div>
       )}
@@ -393,11 +407,11 @@ export default function Gardens({ ctx }: { ctx: any }) {
                     // En cours : sans les plantations terminées ; l'an dernier : avec, en petit.
                     const visibles = plPlantings.filter(p => {
                       const per = periodeSure(p)
-                      if (!aussiAnDernier && (!per || per.fin < today)) return false
+                      if (!aussiAnDernier && (!per || per.fin < fenetreBase.debut)) return false
                       if (p.season_id === activeSeasonId) return true
                       return per ? chevauche(per, fenetre) : false
                     })
-                    const masquees = aussiAnDernier ? 0 : plPlantings.filter(p => ancienne(p) && chevauche(periodeSure(p)!, { debut: premierDuMois(ajouterMois(today, -12)), fin: today })).length
+                    const masquees = aussiAnDernier ? 0 : plPlantings.filter(p => ancienne(p) && chevauche(periodeSure(p)!, { debut: ajouterMois(fenetreBase.debut, -12), fin: fenetreBase.debut })).length
                     const friseVisibles = aussiAnDernier ? plPlantings : plPlantings.filter(p => !ancienne(p))
                     const sorted = [...visibles].sort((a, b) => a.date_semis.localeCompare(b.date_semis))
 
@@ -437,7 +451,7 @@ export default function Gardens({ ctx }: { ctx: any }) {
                         </div>
                         <p className={cn('mt-1 text-xs', phrase === 'Libre' ? 'font-medium text-primary' : 'text-fg-muted')}>{phrase}</p>
                         <AlerteConflits conflits={conflits} today={today} />
-                        <OccupationFrise plantings={friseVisibles} planche={pl} fenetre={fenetre} today={today}
+                        <OccupationFrise plantings={friseVisibles} planche={pl} fenetre={fenetre} today={today} ancienneAvant={fenetreBase.debut}
                           activeSeasonId={activeSeasonId} conflits={conflits} onSelect={editer} />
                         {masquees > 0 && sorted.length === 0 && (
                           <p className="mt-2 text-xs text-fg-subtle">{masquees} plantation{masquees > 1 ? 's' : ''} terminée{masquees > 1 ? 's' : ''} sur les 12 derniers mois (voir « Aussi l’an dernier »).</p>

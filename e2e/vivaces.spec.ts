@@ -31,8 +31,13 @@ test('ajouter plusieurs cultures d’un coup sur une planche', async ({ page }) 
 
 test('bascule « Aussi l’an dernier » : anciennes plantations grisées, vivaces jamais anciennes', async ({ page }) => {
   await connexion(page, 'jardins')
+  // Frises sur l'année civile de la saison active, pas sur les 12 mois à venir
+  await expect(page.getByRole('combobox', { name: 'Période des frises' })).toHaveValue('2026')
+  await expect(page.getByText(/^Frises de janvier 2026 à décembre 2026$/)).toBeVisible()
+  // Le scénario « ancienne plantation » se joue sur les 12 mois à venir
+  await page.getByRole('combobox', { name: 'Période des frises' }).selectOption('glissant')
   const bascule = page.getByRole('radiogroup', { name: 'Plantations affichées' })
-  await expect(bascule.getByRole('radio', { name: 'Plantations en cours' })).toHaveAttribute('aria-checked', 'true')
+  await expect(bascule.getByRole('radio', { name: 'Plantations de la période' })).toHaveAttribute('aria-checked', 'true')
 
   // Vivace plantée en 2025 : en place, jamais « ancienne »
   const achillee = page.getByRole('button', { name: /^Achillée .*vivace, jusqu’à l’arrachage/ })

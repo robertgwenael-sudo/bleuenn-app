@@ -71,11 +71,13 @@ function rangerEnCouloirs(ps: PlantingFull[], fenetre: Intervalle, activeSeasonI
   return { barres, couloirs: Math.max(1, finCouloir.length) }
 }
 
-export function OccupationFrise({ plantings, planche, fenetre, today, activeSeasonId, onSelect, conflits }: {
+export function OccupationFrise({ plantings, planche, fenetre, today, ancienneAvant, activeSeasonId, onSelect, conflits }: {
   plantings: PlantingFull[]
   planche: { name: string; surface_m2: number }
   fenetre: Intervalle
   today: string
+  /** Une plantation terminée avant cette date est « ancienne » (défaut : aujourd'hui). */
+  ancienneAvant?: string
   activeSeasonId?: string
   onSelect?: (p: PlantingFull) => void
   conflits?: ConflitOccupation[]
@@ -83,7 +85,7 @@ export function OccupationFrise({ plantings, planche, fenetre, today, activeSeas
   const total = dureeJours(fenetre)
   const x = (d: string) => (ecartJours(fenetre.debut, d) / total) * 100
   const w = (i: Intervalle) => (dureeJours(i) / total) * 100
-  const { barres, couloirs } = rangerEnCouloirs(plantings, fenetre, activeSeasonId, today)
+  const { barres, couloirs } = rangerEnCouloirs(plantings, fenetre, activeSeasonId, ancienneAvant ?? today)
   const mois = moisEntre(fenetre)
   const anneeRef = Number(today.slice(0, 4))
   const H = 22, GAP = 3
