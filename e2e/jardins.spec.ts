@@ -20,3 +20,12 @@ test('modifier la surface d’un jardin et d’une planche', async ({ page }) =>
   await dp.getByRole('button', { name: 'Enregistrer' }).click()
   await expect(toast(page, 'Planche mise à jour')).toBeVisible()
 })
+
+test('disponibilité par semaine : une ligne par planche, m² libres par semaine', async ({ page }) => {
+  await connexion(page, 'jardins')
+  await page.getByRole('radiogroup', { name: 'Affichage' }).getByRole('radio', { name: 'Disponibilité par semaine' }).click()
+  const grille = page.getByRole('region', { name: 'Disponibilité des surfaces par semaine' })
+  await expect(grille).toBeVisible()
+  await expect(grille.getByRole('columnheader', { name: /S1$/ }).first()).toBeVisible()
+  await expect(page.getByText(/Aucun dépassement sur la période|en dépassement/)).toBeVisible()
+})

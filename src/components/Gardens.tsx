@@ -17,6 +17,7 @@ import {
   phraseOccupation, segmentsOccupation, surfaceOccupeeLe, type Intervalle,
 } from '@/lib/domain'
 import { CycleBadge } from '@/components/plantings/Cycle'
+import { GrilleDisponibilite } from '@/components/plantings/GrilleDisponibilite'
 import { useIntent } from '@/components/shell/ui-context'
 import { photos } from '@/lib/images'
 
@@ -269,6 +270,7 @@ export default function Gardens({ ctx }: { ctx: any }) {
   ])).sort((a, b) => a - b)
   const [periode, setPeriode] = useState<string>(String(anneeSaison))
   const [vue, setVue] = useState<'en-cours' | 'an-dernier'>('en-cours')
+  const [affichage, setAffichage] = useState<'frises' | 'grille'>('frises')
   const aussiAnDernier = vue === 'an-dernier'
   const fenetreBase: Intervalle = periode === 'glissant'
     ? fenetreMensuelle(today, 12)
@@ -336,6 +338,8 @@ export default function Gardens({ ctx }: { ctx: any }) {
             {annees.map(a => <option key={a} value={String(a)}>Année {a}</option>)}
             <option value="glissant">12 mois à venir</option>
           </Select>
+          <Segmented label="Affichage" value={affichage} onChange={setAffichage} size="sm" className="lg:w-auto"
+            options={[{ value: 'frises', label: 'Frises' }, { value: 'grille', label: 'Disponibilité par semaine' }]} />
           <Segmented label="Plantations affichées" value={vue} onChange={setVue} size="sm" className="lg:w-auto"
             options={[{ value: 'en-cours', label: 'Plantations de la période' }, { value: 'an-dernier', label: 'Aussi l’an dernier' }]} />
           <div className="lg:ml-auto"><LegendeFrise activeSeasonName={ctx.activeSeason?.name} anciennes={aussiAnDernier} /></div>
@@ -353,11 +357,13 @@ export default function Gardens({ ctx }: { ctx: any }) {
       {nbPlanchesEnConflit > 0 && (
         <div role="alert" className="mb-5 flex items-start gap-2.5 rounded-card border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-fg">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden />
-          <p><strong className="text-danger">{nbPlanchesEnConflit} planche{nbPlanchesEnConflit > 1 ? 's' : ''} en conflit de surface</strong> sur les 12 prochains mois : la somme des cultures en place dépasse la surface de la planche. Le détail est indiqué sous chaque planche concernée.</p>
+          <p><strong className="text-danger">{nbPlanchesEnConflit} planche{nbPlanchesEnConflit > 1 ? 's' : ''} en conflit de surface</strong> sur la période affichée : la somme des cultures en place dépasse la surface de la planche. Le détail est indiqué sous chaque planche concernée.</p>
         </div>
       )}
 
-      {gardens.length === 0 ? (
+      {gardens.length > 0 && affichage === 'grille' ? (
+        <Card className="p-4"><GrilleDisponibilite gardens={gardens} plantings={farmPlantings} fenetre={fenetreBase} /></Card>
+      ) : gardens.length === 0 ? (
         <Card>
           <EmptyState image={photos.champCoucherSoleil} title="Aucun jardin dans votre ferme"
             description="Un jardin regroupe des planches. Chaque planche reçoit une ou plusieurs cultures, en même temps ou en succession."
