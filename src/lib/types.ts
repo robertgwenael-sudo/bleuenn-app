@@ -16,7 +16,7 @@ export interface Season {
   user_id: string
   name: string
   year: number
-  revenue_goal: number
+  revenue_goal: number | null
   is_active: boolean
   invite_token?: string
   invite_enabled?: boolean

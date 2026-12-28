@@ -1,4 +1,5 @@
 'use client'
+import { ModifierObjectif, objectifCentimes } from '@/components/saisons/ObjectifCA'
 import { Fragment, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { ChevronDown, Coins, Receipt, Store, Tag, Trash2, Truck } from 'lucide-react'
@@ -65,8 +66,8 @@ export default function Ventes({ ctx }: { ctx: any }) {
   const ca = chiffreAffaires(ventes)
   const totalTiges = ventes.reduce((s, v) => s + tigesVente(v), 0)
   const prixMoyen = moyenneCentimes(ca, totalTiges)
-  const goal = eurosEnCentimes(ctx.activeSeason?.revenue_goal || 15000)
-  const pct = Math.min(100, goal > 0 ? (ca / goal) * 100 : 0)
+  const goal = objectifCentimes(ctx.activeSeason?.revenue_goal)
+  const pct = goal ? Math.min(100, (ca / goal) * 100) : 0
 
   const parCanal = useMemo(() => syntheseParCanal(ventes), [ventes])
   const parClient = useMemo(() => syntheseParClient(ventes, com.clients), [ventes, com.clients])
@@ -165,10 +166,10 @@ export default function Ventes({ ctx }: { ctx: any }) {
 
       <Card className="mb-6 p-4 sm:p-5">
         <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-2 text-sm">
-          <span className="text-fg-muted">Objectif CA : <strong className="num font-semibold text-fg">{eurosRonds(goal)}</strong></span>
-          <span className="num font-semibold text-fg">{pct.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %</span>
+          <span className="inline-flex items-center gap-1 text-fg-muted">Objectif CA : <strong className="num font-semibold text-fg">{goal === null ? 'non renseigné' : eurosRonds(goal)}</strong> <ModifierObjectif ctx={ctx} /></span>
+          {goal !== null && <span className="num font-semibold text-fg">{pct.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %</span>}
         </div>
-        <Progress value={pct} label="Progression vers l’objectif de chiffre d’affaires" />
+        {goal !== null && <Progress value={pct} label="Progression vers l’objectif de chiffre d’affaires" />}
       </Card>
 
       <div className="mb-6 grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,440px)_minmax(0,1fr)] xl:items-start">

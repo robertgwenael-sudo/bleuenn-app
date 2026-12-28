@@ -261,11 +261,20 @@ export function useFactures(ctx: FacturesCtx) {
     }
   }
 
+  /** Supprime une vente non facturée (fonction SQL atomique de 007 : la commande d'origine redevient « prête »). */
+  const supprimerVente = async (saleId: string): Promise<void> => {
+    try {
+      ok<string | null>(await supabase.rpc('supprimer_vente', { p_sale_id: saleId }) as Res<string | null>, 'suppression de la vente')
+    } finally {
+      await load()
+    }
+  }
+
   return {
     loading, erreur, reload: load, farmId,
     billing, invoices, lines, liens, payments, ventes, clients, taux,
     lignesParFacture, paiementsParFacture, facturesParId, clientsParId, factureDeVente,
-    saveBilling, saveTaux, emettreFacture, emettreAvoir, enregistrerPaiement,
+    saveBilling, saveTaux, emettreFacture, emettreAvoir, enregistrerPaiement, supprimerVente,
   }
 }
 

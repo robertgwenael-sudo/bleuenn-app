@@ -1,8 +1,8 @@
 'use client'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { AlertTriangle, FileText, Receipt, Settings } from 'lucide-react'
-import { Badge, Button, Card, Dialog, EmptyState, Field, Input, Select, Textarea, cn } from '@/components/ui'
+import { AlertTriangle, FileText, Receipt, Settings, Trash2 } from 'lucide-react'
+import { Badge, Button, Card, Dialog, EmptyState, Field, Input, Select, Textarea, cn, useConfirm } from '@/components/ui'
 import { formatEuros, formatTaux, type Client } from '@/lib/domain'
 import { totalVente } from '@/lib/domain/ventes'
 import {
@@ -24,6 +24,21 @@ export function AFacturer({ f, onEmise, versReglages }: {
   )
   const [coches, setCoches] = useState<Set<string>>(new Set())
   const [dialogue, setDialogue] = useState<GroupeAFacturer<VenteAvecLignes> | null>(null)
+  const confirm = useConfirm()
+  const supprimer = async (v: VenteAvecLignes) => {
+    const ok = await confirm({
+      title: 'Supprimer cette vente ?',
+      description: `Vente du ${dateFr(v.date)} · ${v.cultures_sold || v.channel} · ${formatEuros(totalVente(v))}. Elle n’a pas été facturée ; elle disparaît du chiffre d’affaires.`,
+      confirmLabel: 'Supprimer',
+      destructive: true,
+    })
+    if (!ok) return
+    try {
+      await f.supprimerVente(v.id)
+      setCoches(c => { const n = new Set(c); n.delete(v.id); return n })
+      toast.success('Vente supprimée')
+    } catch (err) { if (!dejaAffichee(err)) toast.error(String(err)) }
+  }
 
   const basculer = (id: string) => setCoches(c => { const n = new Set(c); if (n.has(id)) n.delete(id); else n.add(id); return n })
   const toutGroupe = (g: GroupeAFacturer<VenteAvecLignes>, oui: boolean) =>
@@ -65,6 +80,10 @@ export function AFacturer({ f, onEmise, versReglages }: {
                     <span className="min-w-0 flex-1 truncate text-sm text-fg">{v.cultures_sold || '—'}</span>
                     <Badge tone="neutral" className="hidden sm:inline-flex">{v.channel}</Badge>
                     <span className="num w-24 shrink-0 text-right text-sm font-semibold">{formatEuros(totalVente(v))}</span>
+                    <Button variant="ghost" size="icon-sm" aria-label={`Supprimer la vente du ${dateFr(v.date)} · ${formatEuros(totalVente(v))}`}
+                      onClick={e => { e.preventDefault(); e.stopPropagation(); void supprimer(v) }}>
+                      <Trash2 className="h-4 w-4 text-fg-subtle" aria-hidden />
+                    </Button>
                   </label>
                 </li>
               ))}

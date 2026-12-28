@@ -74,3 +74,27 @@ test('facturer deux ventes, encaisser en partie, émettre un avoir, imprimer', a
   await page.getByRole('tab', { name: /^Factures · / }).click()
   await expect(page.getByRole('row').filter({ hasText: 'F2026-0005' })).toContainText('Annulée par avoir')
 })
+
+test('à facturer : supprimer une vente non facturée', async ({ page }) => {
+  await connexion(page, 'factures')
+  const boutons = page.getByRole('button', { name: /^Supprimer la vente du / })
+  const avant = await boutons.count()
+  test.skip(avant === 0, 'aucune vente à facturer en démo')
+  await boutons.first().click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click()
+  await expect(page.getByText('Vente supprimée')).toBeVisible()
+  await expect(boutons).toHaveCount(avant - 1)
+})
+
+test('objectif de CA modifiable depuis le tableau de bord', async ({ page }) => {
+  await connexion(page, 'dashboard')
+  await page.getByRole('button', { name: /^Modifier l’objectif de chiffre d’affaires/ }).first().click()
+  const dlg = page.getByRole('dialog')
+  await dlg.getByLabel('Objectif (€)').fill('36 255')
+  await dlg.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(page.getByText(/Objectif 36\s255,00\s€/).first()).toBeVisible()
+  await page.getByRole('button', { name: /^Modifier l’objectif de chiffre d’affaires/ }).first().click()
+  await page.getByRole('dialog').getByLabel('Objectif (€)').fill('')
+  await page.getByRole('dialog').getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(page.getByText('Objectif non renseigné').first()).toBeVisible()
+})

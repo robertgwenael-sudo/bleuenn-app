@@ -247,7 +247,7 @@ export function useBleuenn() {
     if (existante) return seasons.find(s => s.id === existante.id) ?? null
     const res = await supabase.from('seasons').insert({
       user_id: user.id, farm_id: activeSeason.farm_id, name: nomSaisonParDefaut(year), year,
-      revenue_goal: activeSeason.revenue_goal, is_active: false,
+      revenue_goal: null, is_active: false,
     }).select().single()
     if (!ecrire(res, `création de la saison ${year}`)) return null
     await rechargerSansEcran()
@@ -312,6 +312,18 @@ export function useBleuenn() {
     const data = ecrire(res, 'création de la planche') ? res.data : null
     if (data && activeSeason) await loadSeasonData(activeSeason.id)
     return data
+  }
+
+  /** Objectif de CA de la saison active, en centimes ; null = non renseigné. */
+  const updateSeasonGoal = async (centimes: number | null): Promise<boolean> => {
+    if (!activeSeason) return false
+    const euros = centimes === null ? null : centimes / 100
+    const ok = ecrire(await supabase.from('seasons').update({ revenue_goal: euros }).eq('id', activeSeason.id), 'modification de l’objectif')
+    if (ok) {
+      setActiveSeason(prev => prev ? { ...prev, revenue_goal: euros } : prev)
+      setSeasons(prev => prev.map(x => x.id === activeSeason.id ? { ...x, revenue_goal: euros } : x))
+    }
+    return !!ok
   }
 
   const updatePlanche = async (id: string, updates: Partial<Planche>) => {
@@ -613,7 +625,7 @@ export function useBleuenn() {
     upsertSeedOrder, addCulture, updateCulture, deleteCulture,
     teamMembers, isOwner,
     // Niveau ferme (migration 006)
-    farm, farmTeam, farmPlantings, isFarmOwner, duplicatePlan, today,
+    farm, farmTeam, farmPlantings, isFarmOwner, duplicatePlan, today, updateSeasonGoal,
     // 013 : occupation complète et plantations « floraison à renseigner »
     farmPlantingsTout, plantingsFloraisonManquante: sansDatesDeRecolte(farmPlantingsTout),
     enableInviteLink, disableInviteLink, regenerateInviteToken,

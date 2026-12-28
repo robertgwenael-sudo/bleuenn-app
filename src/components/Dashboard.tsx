@@ -7,6 +7,8 @@ import { CalendarClock, ChevronRight, Coins, Fence, Flower, Ruler, Store, Target
 import { getPlantingStatus } from '@/lib/types'
 import type { PlantingFull } from '@/lib/types'
 import { grouperParEcheance, type Tache } from '@/lib/domain'
+import { eurosEnCentimes, formatEuros, sommeCentimes } from '@/lib/domain/montants'
+import { ModifierObjectif, objectifCentimes } from '@/components/saisons/ObjectifCA'
 import { useTaches, type UseTaches } from '@/hooks/useTaches'
 import { TacheLigne } from '@/components/taches/TacheLigne'
 import { CarteSaisonSuivante } from '@/components/saisons/SaisonSuivante'
@@ -65,8 +67,10 @@ export default function Dashboard({ ctx, onNav }: { ctx: any; onNav?: (id: strin
   const actives = plantings.filter((p: PlantingFull) => getPlantingStatus(p) !== 'Terminé').length
 
   const ventesTotal = sales.reduce((s: number, v: any) => s + (v.total || 0), 0)
-  const goal = season?.revenue_goal || 15000
-  const pct = Math.min(100, (ventesTotal / goal) * 100)
+  // Objectif en centimes ; null = non renseigné (jamais de valeur inventée)
+  const goalC = objectifCentimes(season?.revenue_goal)
+  const ventesC = sommeCentimes(sales.map((v: any) => eurosEnCentimes(String(v.total ?? 0))))
+  const pct = goalC ? Math.min(100, (ventesC / goalC) * 100) : 0
 
   const now = new Date()
 
@@ -129,8 +133,10 @@ export default function Dashboard({ ctx, onNav }: { ctx: any; onNav?: (id: strin
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <Stat className="col-span-2 xl:col-span-1" label="CA réalisé" icon={<Target />}
           value={eur(ventesTotal)}
-          sub={<>Objectif {goal.toLocaleString('fr-FR')} € · <strong className="font-semibold text-fg">{pct.toFixed(1)} %</strong></>}>
-          <Progress value={pct} className="mt-3" label="Progression vers l’objectif de chiffre d’affaires" />
+          sub={goalC === null
+            ? <span className="inline-flex items-center gap-1">Objectif non renseigné <ModifierObjectif ctx={ctx} /></span>
+            : <span className="inline-flex items-center gap-1">Objectif {formatEuros(goalC)} · <strong className="font-semibold text-fg">{pct.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %</strong> <ModifierObjectif ctx={ctx} /></span>}>
+          {goalC !== null && <Progress value={pct} className="mt-3" label="Progression vers l’objectif de chiffre d’affaires" />}
         </Stat>
         <Stat label="CA potentiel" icon={<Coins />} value={eur(totalCA)}
           sub={sansFloraison.length > 0
