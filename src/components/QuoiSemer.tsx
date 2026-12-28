@@ -13,7 +13,7 @@ import {
   type CapacitePepiniere, type ControlePepiniere, type PeriodeSemis,
 } from '@/lib/domain/production'
 import type { PlantingProduction } from '@/lib/domain'
-import { fenetreGlissante } from '@/lib/domain/dates'
+import { fenetreMensuelle, formatMois } from '@/lib/domain/dates'
 import { aujourdhuiParisISO } from '@/lib/types'
 import { useAchats } from '@/hooks/useAchats'
 import { useProduction } from '@/hooks/useProduction'
@@ -78,7 +78,7 @@ export default function QuoiSemer({ ctx }: { ctx: any }) {
     }
     const trous = prod.pepiniere.etat === 'ok' ? prod.pepiniere.plaque.trous : prod.pepiniere.plaque?.trous ?? null
     const occ = occupationsCellule(calcul.lignes, trous)
-    const bornes = periode === 'glissant' ? fenetreGlissante(aujourdhui) : undefined
+    const bornes = periode === 'glissant' ? fenetreMensuelle(aujourdhui, 12) : undefined
     const semaines = chargePepiniere(occ.occupations, capacite, bornes)
     // Pour chaque semaine en dépassement : propositions pour le semis le plus
     // récent du jour de pic (le plus facile à décaler). Alerte, jamais un refus.
@@ -98,6 +98,13 @@ export default function QuoiSemer({ ctx }: { ctx: any }) {
   const nbDepassements = pep.semaines.filter(s => s.depassement).length
 
   const saisonActive = seasons.find(s => s.id === ctx.activeSeason?.id)?.name ?? null
+  // Ce que couvrent les totaux, dit en clair : ici des PLANTATIONS et tout leur revenu, pas les
+  // récoltes d'une année (tableau de bord, Analytique, Calendrier)
+  const fenetre12 = fenetreMensuelle(aujourdhui, 12)
+  const perimetre = periode === 'glissant'
+    ? `plantations en cellule, au champ ou en récolte entre ${formatMois(fenetre12.debut)} et ${formatMois(fenetre12.fin)}`
+    : periode === 'tout' ? 'toutes les plantations de la ferme'
+    : `plantations rattachées à la saison ${seasons.find(s => `saison:${s.id}` === periode)?.name ?? ''}`
   const gardens: { id: string; name: string }[] = ctx.gardens || []
 
   return (
@@ -123,8 +130,8 @@ export default function QuoiSemer({ ctx }: { ctx: any }) {
 
       <div className="mb-4 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
         <Select aria-label="Période" value={periode} onChange={e => setPeriode(e.target.value)} wrapperClassName="col-span-2 sm:w-56" data-testid="periode-semis">
-          <option value="glissant">12 mois glissants</option>
-          {seasons.map(s => <option key={s.id} value={`saison:${s.id}`}>{s.name}</option>)}
+          <option value="glissant">12 mois à venir</option>
+          {seasons.map(s => <option key={s.id} value={`saison:${s.id}`}>Plantations de la saison {s.name}</option>)}
           <option value="tout">Toutes les plantations</option>
         </Select>
         <Select aria-label="Jardin" value={jardin} onChange={e => setJardin(e.target.value)} wrapperClassName="col-span-2 sm:w-52">
@@ -143,6 +150,9 @@ export default function QuoiSemer({ ctx }: { ctx: any }) {
         <Stat label="Revenu potentiel" value={eurosRonds(total.revenuCentimes)}
           sub={total.incompletes ? `${total.incompletes} ligne${total.incompletes > 1 ? 's' : ''} incomplète${total.incompletes > 1 ? 's' : ''}` : 'toutes lignes comptées'} icon={<PackageOpen />} />
       </div>
+      <p className="mb-4 text-xs text-fg-muted" data-testid="perimetre-semis">
+        Totaux sur les {perimetre}, chacune avec toute sa récolte. Le CA potentiel du tableau de bord et l’Analytique comptent, eux, les récoltes qui tombent dans l’année (vivaces en place comprises) : les deux chiffres peuvent différer.
+      </p>
 
       <Tabs label="Vues" value={onglet} onChange={setOnglet} className="mb-4 overflow-x-auto [&>button]:shrink-0 [&>button]:whitespace-nowrap" options={[
         { value: 'plantations', label: 'Par plantation', icon: <Table2 className="h-4 w-4" aria-hidden /> },

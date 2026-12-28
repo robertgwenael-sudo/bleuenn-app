@@ -18,7 +18,7 @@ async function lignes(page: Page, selecteur: string, colonnes: number[]): Promis
 
 test('mêmes chiffres que « Quoi semer » pour les plantations de la saison', async ({ page }) => {
   await connexion(page, 'quoi-semer')
-  await page.getByRole('combobox', { name: 'Période' }).selectOption({ label: '2026' })
+  await page.getByRole('combobox', { name: 'Période' }).selectOption({ label: 'Plantations de la saison 2026' })
   // Quoi semer : planche, culture, entrée, m², J, K, L, N, O, P, R, S
   const semer = await lignes(page, '[data-testid="ligne-semis-table"]', [4, 5, 6, 7, 8, 9, 10, 11])
   const totalSemer = (await page.getByRole('region', { name: 'Production par plantation' }).locator('tfoot tr').innerText()).replace(/\s+/g, ' ')

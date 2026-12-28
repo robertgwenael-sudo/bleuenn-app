@@ -48,7 +48,7 @@
 // ============================================================
 
 import {
-  ajouterJours, chevauche, cleSemaine, comparerDates, ecartJours, fenetreGlissante, lundiDeSemaine, semaineIso,
+  ajouterJours, chevauche, cleSemaine, comparerDates, ecartJours, fenetreMensuelle, lundiDeSemaine, semaineIso,
   type Intervalle, type SemaineIso,
 } from './dates'
 import { eurosEnCentimes, repartirEntier } from './montants'
@@ -384,11 +384,16 @@ export function ligneVerification(
   }
 }
 
-/** Période « 12 mois glissants » (cycle qui touche la fenêtre) ou une saison. */
+/**
+ * Période de Quoi semer : « 12 mois à venir » (cycle, de l'entrée en cellule à
+ * la fin de récolte, qui touche les 12 mois à partir du mois en cours : la
+ * même fenêtre que le Calendrier, les Jardins et l'Analytique), plantations
+ * rattachées à une saison, ou toutes.
+ */
 export type PeriodeSemis = { type: 'glissant'; aujourdhui: DateISO; mois?: number } | { type: 'saison'; season_id: string } | { type: 'tout' }
 
 export function lignesQuoiSemer(plantings: PlantingProduction[], periode: PeriodeSemis, taux: TauxPertes = TAUX_PERTES_DEFAUT): LigneSemis[] {
-  const fenetre: Intervalle | null = periode.type === 'glissant' ? fenetreGlissante(periode.aujourdhui, periode.mois ?? 12) : null
+  const fenetre: Intervalle | null = periode.type === 'glissant' ? fenetreMensuelle(periode.aujourdhui, periode.mois ?? 12) : null
   return plantings
     .filter(p => periode.type !== 'saison' || p.season_id === periode.season_id)
     .map(p => ligneSemis(p, taux))
