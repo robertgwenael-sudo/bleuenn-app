@@ -1,20 +1,20 @@
 'use client'
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { AlertTriangle, ArrowRight, CornerDownRight, Fence, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Copy, CornerDownRight, Fence, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { getPlantingStatus } from '@/lib/types'
 import type { PlantingFull, Garden, CultureCatalog } from '@/lib/types'
 import {
   Badge, Button, Card, Dialog, EmptyState, Field, Input, PageHeader, Segmented, Select, StatusBadge, cn, useConfirm,
 } from '@/components/ui'
-import { AddPlantingForm, EditPlantingForm } from '@/components/plantings/PlantingForms'
+import { AddPlantingForm, DuplicatePlantingForm, EditPlantingForm } from '@/components/plantings/PlantingForms'
 import { EditerSurfaceDialog } from '@/components/plantings/EditerSurface'
 import {
   AlerteConflits, LegendeFrise, OccupationFrise, calculables, conflitsPlanche, periodeSure,
 } from '@/components/plantings/Occupation'
 import {
   ajouterJours, ajouterMois, premiereRecolte, chevauche, cycleDe, delaiAConfirmer, estDateValide, floraisonARenseigner, estSansFin, fenetreMensuelle, formatJourMois, formatMois,
-  phraseOccupation, segmentsOccupation, surfaceOccupeeLe, type Intervalle,
+  phraseOccupation, segmentsOccupation, surchargesDe, surfaceOccupeeLe, type Intervalle,
 } from '@/lib/domain'
 import { CycleBadge } from '@/components/plantings/Cycle'
 import { GrilleDisponibilite } from '@/components/plantings/GrilleDisponibilite'
@@ -435,6 +435,7 @@ export default function Gardens({ ctx }: { ctx: any }) {
                       return null
                     }
                     const editer = (p: PlantingFull) => { setSelectedPlanting(p); setModal('editPlanting') }
+                    const dupliquer = (p: PlantingFull) => { setSelectedPlanting(p); setModal('duplicatePlanting') }
 
                     return (
                       <li key={pl.id} className={cn('px-4 py-3 sm:px-5', conflits.length > 0 && 'bg-danger-soft/30')}>
@@ -492,6 +493,7 @@ export default function Gardens({ ctx }: { ctx: any }) {
                                   </button>
                                 </li>
                               )
+                              const surcharges = surchargesDe(p)
                               return (
                                 <li key={p.id}>
                                   {succession && (
@@ -499,9 +501,10 @@ export default function Gardens({ ctx }: { ctx: any }) {
                                       <CornerDownRight className="h-3 w-3" aria-hidden />succession après {succession.culture_name}
                                     </p>
                                   )}
+                                  <div className="flex items-stretch gap-1">
                                   <button
                                     type="button"
-                                    className={cn('flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-2.5 py-2 text-left text-xs transition hover:border-border hover:bg-surface-2',
+                                    className={cn('flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-2.5 py-2 text-left text-xs transition hover:border-border hover:bg-surface-2',
                                       autre ? 'border-violet/30 bg-violet-soft/40' : 'border-transparent bg-surface-2/70')}
                                     onClick={() => editer(p)}
                                     title="Cliquer pour modifier ou supprimer"
@@ -509,6 +512,8 @@ export default function Gardens({ ctx }: { ctx: any }) {
                                     <span className="min-w-[7rem] text-sm font-medium text-fg">{p.culture_name}</span>
                                     <CycleBadge cycle={p.cycle} masquerAnnuelle />
                                     {p.achat_plant && <Badge tone="amber">Plant acheté</Badge>}
+                                    {surcharges.prix && <Badge tone="blue">prix spécifique</Badge>}
+                                    {surcharges.rendement && <Badge tone="blue">rendement spécifique</Badge>}
                                     {floraisonARenseigner(p) && <Badge tone="amber">Floraison à renseigner</Badge>}
                                     {delaiAConfirmer(p) && <Badge tone="amber">Délai avant 1re floraison à confirmer</Badge>}
                                     {autre && !vivaceEnPlace && <Badge tone="violet">{p.season_name || 'Autre saison'}</Badge>}
@@ -524,6 +529,13 @@ export default function Gardens({ ctx }: { ctx: any }) {
                                     </span>
                                     <span className="ml-auto"><StatusBadge status={getPlantingStatus(p)} /></span>
                                   </button>
+                                  {cycleDe(p) !== 'vivace' && (
+                                    <Button variant="ghost" size="icon-sm" className="self-center" onClick={() => dupliquer(p)}
+                                      title="Dupliquer (succession)" aria-label={`Dupliquer ${p.culture_name} (${pl.name}, semis ${formatJourMois(p.date_semis, anneeRef)})`}>
+                                      <Copy className="h-3.5 w-3.5" />
+                                    </Button>
+                                  )}
+                                  </div>
                                 </li>
                               )
                             })}
@@ -560,7 +572,14 @@ export default function Gardens({ ctx }: { ctx: any }) {
       <Dialog open={modal === 'editPlanting'} onOpenChange={o => !o && close()} size="lg"
         title={selectedPlanting ? `Modifier ${selectedPlanting.culture_name}` : 'Modifier'}>
         {selectedPlanting && (
-          <EditPlantingForm key={selectedPlanting.id} planting={selectedPlanting} ctx={ctx} onClose={close} />
+          <EditPlantingForm key={selectedPlanting.id} planting={selectedPlanting} ctx={ctx} onClose={close} onDupliquer={() => setModal('duplicatePlanting')} />
+        )}
+      </Dialog>
+      <Dialog open={modal === 'duplicatePlanting'} onOpenChange={o => !o && close()} size="lg"
+        title={selectedPlanting ? `Dupliquer ${selectedPlanting.culture_name}` : 'Dupliquer'}
+        description="Succession : même culture, même planche, semis décalé.">
+        {selectedPlanting && (
+          <DuplicatePlantingForm key={`dup-${selectedPlanting.id}`} source={selectedPlanting} ctx={ctx} onClose={close} />
         )}
       </Dialog>
 
