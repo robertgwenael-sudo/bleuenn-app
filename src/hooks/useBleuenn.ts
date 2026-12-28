@@ -33,6 +33,8 @@ function lire<T>(res: { data: any; error: any }, quoi: string, repli: T): T {
 }
 
 /** Même principe pour une écriture : renvoie `true` si elle a réussi. */
+const CLE_SAISON = 'bleuenn-saison-choisie'
+
 function ecrire(res: { error: any }, quoi: string): boolean {
   if (res.error) {
     console.error(`Échec (${quoi}) :`, res.error)
@@ -189,7 +191,10 @@ export function useBleuenn() {
     }
 
     setSeasons(allSeasons)
-    const active = allSeasons.find(s => s.is_active) || allSeasons[0] || null
+    // Saison choisie par CET utilisateur sur cet appareil, sinon saison active de la ferme
+    let choisie: string | null = null
+    try { choisie = window.localStorage.getItem(CLE_SAISON) } catch { choisie = null }
+    const active = allSeasons.find(s => s.id === choisie) || allSeasons.find(s => s.is_active) || allSeasons[0] || null
     setActiveSeason(active)
 
     if (active) {
@@ -208,13 +213,14 @@ export function useBleuenn() {
   const rechargerSansEcran = () => loadAll({ silencieux: true })
 
   const switchSeason = async (seasonId: string) => {
-    // Déactiver toutes, activer celle-ci
     if (!user) return
-    // Une seule saison active par ferme (repli sur le créateur si la base n'a pas de farm_id)
-    const farmId = seasons.find(x => x.id === seasonId)?.farm_id
-    const off = supabase.from('seasons').update({ is_active: false })
-    ecrire(await (farmId ? off.eq('farm_id', farmId) : off.eq('user_id', user.id)), 'changement de saison')
-    ecrire(await supabase.from('seasons').update({ is_active: true }).eq('id', seasonId), 'changement de saison')
+    // Le choix de saison est propre à chaque personne : il est retenu sur cet
+    // appareil. Changer de saison ne change plus celle des autres membres
+    // (et ne dépend plus du droit de modifier la saison, réservé à l'owner,
+    // qui faisait revenir l'ancienne saison sans message pour un membre).
+    try { window.localStorage.setItem(CLE_SAISON, seasonId) } catch { /* navigation privée : choix gardé pour la session */ }
+    const choisie = seasons.find(x => x.id === seasonId)
+    if (choisie) setActiveSeason(choisie)
     await loadAll()
   }
 
@@ -235,7 +241,10 @@ export function useBleuenn() {
     }).select().single()
     const data = ecrire(res, 'création de la saison') ? res.data : null
     // Le créateur est inscrit owner par le trigger trg_add_season_owner
-    if (data) await loadAll()
+    if (data) {
+      try { window.localStorage.setItem(CLE_SAISON, data.id) } catch { /* choix non retenu hors session */ }
+      await loadAll()
+    }
     return data
   }
 
