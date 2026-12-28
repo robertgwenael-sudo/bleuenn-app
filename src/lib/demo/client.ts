@@ -21,6 +21,7 @@ import { rpcAchatsDemo, refusSuppressionAchats } from './seeds/achats'
 import { ligneSetTvaDemo, numeroCommandeDemo, venteSetTotauxDemo } from './seeds/tva'
 import { bornesSaisonDemo, refusSaisonEnDouble, repriseApresDuplication, rpcSaisonsDemo, type OutilsDemo } from './seeds/saisons'
 import { aujourdhuiParisISO } from '../types'
+import { lignesCaisseDemo, refusCaisseDemo, refusFactureCaisseDemo, rpcCaisseDemo, TABLES_CAISSE } from './seeds/caisse'
 import { calculerProduction, tauxDeLaFerme, type Calcul } from '../domain/production'
 import {
   DEFAULTS_GESTION, OBJETS_JUSTIFICATIFS_DEMO, TABLES_GESTION, filtreFermeGestion, gestionApresSuppression, gestionAvantEcriture,
@@ -337,6 +338,7 @@ function tableRows(table: string): Row[] {
     const fermes = new Set(d.farm_members.filter((m: Row) => m.user_id === me).map((m: Row) => m.farm_id))
     return d[table].filter((r: Row) => fermes.has(r.farm_id))
   }
+  if (TABLES_CAISSE.has(table)) return lignesCaisseDemo(d, table, currentUser()?.id)  // policies 017
   if (!d[table]) throw new Error(`Table inconnue en mode démo : ${table}`)
   if (TABLES_GESTION.has(table)) return filtreFermeGestion(d, table, currentUser()?.id)  // policies 012
   if (TABLES_JOURNAL.has(table)) {
@@ -371,6 +373,10 @@ function cascadeDelete(table: string, removed: Row[]) {
     drop('gardens', r => ids.has(r.season_id)); drop('team_members', r => ids.has(r.season_id))
     drop('sales', r => ids.has(r.season_id)); drop('seed_orders', r => ids.has(r.season_id))
     drop('costs' as keyof DemoDb, r => ids.has(r.season_id)); drop('time_entries' as keyof DemoDb, r => ids.has(r.season_id))
+    drop('sessions_caisse' as keyof DemoDb, r => ids.has(r.season_id))  // 017
+  }
+  if (table === 'sessions_caisse') {
+    drop('encaissements' as keyof DemoDb, r => ids.has(r.session_id)); drop('caisse_tva' as keyof DemoDb, r => ids.has(r.session_id))
   }
   // Migration 008 : planche supprimée → planche_id à null
   if (table === 'planches') for (const t of ['costs', 'time_entries']) for (const r of (d as any)[t]) if (ids.has(r.planche_id)) r.planche_id = null
@@ -526,6 +532,8 @@ class DemoQuery implements PromiseLike<Result> {
         // Migration 010 : documents émis en lecture seule, ventes facturées protégées
         const refus010 = refusFacturesDemo(d, t, 'insert', list, list[0])
         if (refus010) return { data: null, error: refus010 }
+        const refus017 = refusCaisseDemo(d, t, 'insert', list)
+        if (refus017) return { data: null, error: refus017 }
         const inserted: Row[] = []
         // Une insertion multi-lignes est un seul ordre SQL : tout ou rien (013)
         const avant = (d[t] as Row[]).length
@@ -588,6 +596,8 @@ class DemoQuery implements PromiseLike<Result> {
         const list: Row[] = Array.isArray(this.payload) ? this.payload : [this.payload]
         const refus010 = refusFacturesDemo(d, t, 'upsert', list)
         if (refus010) return { data: null, error: refus010 }
+        const refus017 = refusCaisseDemo(d, t, 'upsert', list)
+        if (refus017) return { data: null, error: refus017 }
         const out: Row[] = []
         for (const v of list) {
           const hit = (d[t] as Row[]).find(r => this.conflict.every(c => v[c] != null && r[c] === v[c]))
@@ -602,6 +612,8 @@ class DemoQuery implements PromiseLike<Result> {
         const rows = this.match(tableRows(t))
         const refus010 = refusFacturesDemo(d, t, 'update', rows, this.payload)
         if (refus010) return { data: null, error: refus010 }
+        const refus017 = refusCaisseDemo(d, t, 'update', rows)
+        if (refus017) return { data: null, error: refus017 }
         // Migration 011 : statut, numéro, quantités reçues ne s'écrivent que par les fonctions
         if ((t === 'purchase_orders' && Object.keys(this.payload).some(k => !COLONNES_BON_CLIENT.has(k)))
           || (t === 'purchase_order_lines' && 'quantity_received' in this.payload))
@@ -659,6 +671,8 @@ class DemoQuery implements PromiseLike<Result> {
         if (refus010) return { data: null, error: refus010 }
         const refus012 = gestionAvantSuppression(d, t, rows)
         if (refus012) return { data: null, error: refus012 }
+        const refus017 = refusCaisseDemo(d, t, 'delete', rows)
+        if (refus017) return { data: null, error: refus017 }
         if (t === 'farm_vat_rates' || t === 'order_counters') return { data: null, error: { code: '42501', message: `permission denied for table ${t}` } }
         if (t === 'culture_catalog' && rows.some(r => [...d.costs, ...d.time_entries].some((x: Row) => x.culture_id === r.id))) {
           return { data: null, error: { code: '23503', message: 'Cette culture porte des dépenses ou du temps saisi (on delete restrict).' } }
@@ -754,6 +768,8 @@ async function rpc(fn: string, args: Row = {}): Promise<Result> {
     return { data: r.data.id, error: null }
   }
   if (fn === 'enregistrer_vente') return venteAvecLignes(args.p_sale, args.p_lines)
+  const rpc017 = rpcCaisseDemo(fn, args, { db: d as any, me: me.id, uuid, maintenant: () => new Date().toISOString() })  // migration 017
+  if (rpc017) return rpc017
   const rpc012 = await rpcGestionDemo(fn, args, d as any, me.id, q)  // migration 012
   if (rpc012) return rpc012
   const rpc016 = rpcSaisonsDemo(fn, args, d, isOwner, outilsSaisons())  // migration 016
@@ -809,7 +825,11 @@ async function rpc(fn: string, args: Row = {}): Promise<Result> {
     return { data: { sale_id: r.data, invoice_id: f.data }, error: null }
   }
   // ─── Migration 010 : factures, avoirs, paiements ─────────────────
-  if (fn === 'emettre_facture') return emettreFactureDemo(d as any, args, me.id)
+  if (fn === 'emettre_facture') {
+    const refus = refusFactureCaisseDemo(d as any, args.p_sale_ids ?? [])  // trigger trg_invoice_sales_caisse (017)
+    if (refus) return { data: null, error: refus }
+    return emettreFactureDemo(d as any, args, me.id)
+  }
   if (fn === 'emettre_avoir') return emettreAvoirDemo(d as any, args, me.id)
   if (fn === 'enregistrer_paiement') return enregistrerPaiementDemo(d as any, args, me.id)
   if (fn === 'supprimer_vente') {

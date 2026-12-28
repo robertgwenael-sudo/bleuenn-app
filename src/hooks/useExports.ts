@@ -17,7 +17,7 @@ import { createClient } from '@/lib/supabase'
 import type {
   ClientExport, CommandeExport, DonneesExport, LigneExport, PerteExport, PlantationExport, RecolteExport, VenteExport,
 } from '@/lib/domain/exports'
-import type { OrderLine, Sale, SaleLine, Order } from '@/lib/domain'
+import type { CaisseTva, Encaissement, OrderLine, Sale, SaleLine, Order, SessionCaisse } from '@/lib/domain'
 import { avecDatesDeRecolte } from '@/lib/domain/cultures'
 
 export interface PeriodeChargement {
@@ -88,7 +88,7 @@ export function useExports(p: PeriodeChargement) {
       }
 
       const vide = ids.length === 0
-      const [ventes, lignesVente, commandes, lignesCommande, recoltes, pertes, plantations, clients, cultures] = await Promise.all([
+      const [ventes, lignesVente, commandes, lignesCommande, recoltes, pertes, plantations, clients, cultures, sessions, encaissements, ventilation] = await Promise.all([
         vide ? [] : toutLire<Sale>(filtre('sales', 'date'), 'lecture des ventes'),
         vide ? [] : toutLire<SaleLine>(filtre('sale_lines', null), 'lecture des lignes de vente'),
         vide ? [] : toutLire<Order>(filtre('orders', 'delivery_date'), 'lecture des commandes'),
@@ -103,6 +103,10 @@ export function useExports(p: PeriodeChargement) {
         ),
         toutLire<ClientExport>(() => supabase.from('clients').select('id, name, kind, contact_name, phone, email, address, archived_at'), 'lecture des clients'),
         toutLire<{ id: string; name: string }>(() => supabase.from('culture_catalog').select('id, name'), 'lecture du catalogue'),
+        // 017 : fins de marché (rattachées à la saison de leur vente), encaissements et ventilation de la ferme
+        vide ? [] : toutLire<SessionCaisse>(filtre('sessions_caisse', 'date'), 'lecture des fins de marché'),
+        toutLire<Encaissement>(() => supabase.from('encaissements').select('*').eq('farm_id', farmId), 'lecture des encaissements'),
+        toutLire<CaisseTva>(() => supabase.from('caisse_tva').select('*').eq('farm_id', farmId), 'lecture de la ventilation TVA de caisse'),
       ])
       if (n !== demande.current) return
 
@@ -125,6 +129,11 @@ export function useExports(p: PeriodeChargement) {
         ventes: ventes.map(v => ({ ...v, lignes: lv.get(v.id) ?? [] })) as VenteExport[],
         commandes: commandes.map(o => ({ ...o, lignes: lc.get(o.id) ?? [] })) as CommandeExport[],
         recoltes, pertes, plan, plantations, clients, cultures,
+        caisse: sessions.map(x => ({
+          ...x,
+          encaissements: encaissements.filter(e => e.session_id === x.id),
+          tva: ventilation.filter(t => t.session_id === x.id),
+        })),
       })
       setErreur(null)
     } catch (e) {

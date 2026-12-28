@@ -65,6 +65,7 @@ export function useCommercial(ctx: CtxCommercial) {
   const [saleLines, setSaleLines] = useState<SaleLine[]>([])
   const [taux, setTaux] = useState<VatRate[]>([])
   const [assujettie, setAssujettie] = useState(false)
+  const [ventesCaisse, setVentesCaisse] = useState<Set<string>>(() => new Set())
   const [loading, setLoading] = useState(true)
   const [erreur, setErreur] = useState<string | null>(null)
 
@@ -85,18 +86,21 @@ export function useCommercial(ctx: CtxCommercial) {
   const load = useCallback(async () => {
     if (!seasonId) { setLoading(false); return }
     try {
-      const [c, o, ol, s, sl] = await Promise.all([
+      const [c, o, ol, s, sl, fc] = await Promise.all([
         supabase.from('clients').select('*').order('name'),
         supabase.from('orders').select('*').eq('season_id', seasonId).order('delivery_date'),
         supabase.from('order_lines').select('*').eq('season_id', seasonId).order('created_at'),
         supabase.from('sales').select('*').eq('season_id', seasonId).order('date', { ascending: false }),
         supabase.from('sale_lines').select('*').eq('season_id', seasonId).order('created_at'),
+        // 017 : ventes issues d'une fin de marché (modifiées et supprimées depuis cet écran-là)
+        supabase.from('sessions_caisse').select('sale_id').eq('season_id', seasonId),
       ])
       setClients(ok<Client[]>(c as Res<Client[]>, 'lecture des clients') ?? [])
       setOrders(ok<Order[]>(o as Res<Order[]>, 'lecture des commandes') ?? [])
       setOrderLines(ok<OrderLine[]>(ol as Res<OrderLine[]>, 'lecture des lignes de commande') ?? [])
       setSales(ok<Sale[]>(s as Res<Sale[]>, 'lecture des ventes') ?? [])
       setSaleLines(ok<SaleLine[]>(sl as Res<SaleLine[]>, 'lecture des lignes de vente') ?? [])
+      setVentesCaisse(new Set((ok<{ sale_id: string }[]>(fc as Res<{ sale_id: string }[]>, 'lecture des fins de marché') ?? []).map(x => x.sale_id)))
       // Migration 014 : taux de la ferme et régime de TVA
       if (farmId) {
         const [t, b] = await Promise.all([
@@ -301,6 +305,7 @@ export function useCommercial(ctx: CtxCommercial) {
   return {
     loading, erreur, reload: load,
     clients, clientsParId, orders, orderLines, lignesParCommande, sales, saleLines, lignesParVente, ventes, taux, assujettie, farmId,
+    ventesCaisse,
     createClient: createClientFiche, updateClient, archiveClient, deleteClient,
     createOrder, updateOrder, setOrderStatus, deleteOrder, livrerEtFacturer, facturerVente,
     createSale, deleteSale,

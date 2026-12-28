@@ -100,7 +100,7 @@ export function useFactures(ctx: FacturesCtx) {
     if (!farmId) { setLoading(false); return }
     const ids = cleSaisons ? cleSaisons.split(',') : []
     try {
-      const [b, i, l, li, p, s, sl, c, t] = await Promise.all([
+      const [b, i, l, li, p, s, sl, c, t, fc] = await Promise.all([
         supabase.from('farm_billing').select('*').eq('farm_id', farmId).maybeSingle(),
         supabase.from('invoices').select('*').eq('farm_id', farmId).order('date_emission', { ascending: false }).order('numero', { ascending: false }),
         supabase.from('invoice_lines').select('*').eq('farm_id', farmId).order('position'),
@@ -110,13 +110,16 @@ export function useFactures(ctx: FacturesCtx) {
         supabase.from('sale_lines').select('*').in('season_id', ids).order('created_at'),
         supabase.from('clients').select('*').order('name'),
         supabase.from('farm_vat_rates').select('*').eq('farm_id', farmId).order('ordre'),
+        supabase.from('sessions_caisse').select('sale_id').eq('farm_id', farmId),
       ])
+      // 017 : une vente de fin de marché (encaissée au comptant) ne se facture pas
+      const deCaisse = new Set((ok<{ sale_id: string }[]>(fc as Res<{ sale_id: string }[]>, 'lecture des fins de marché') ?? []).map(x => x.sale_id))
       setBilling(ok<FarmBilling | null>(b as Res<FarmBilling>, 'lecture des réglages de facturation'))
       setInvoices(ok<Invoice[]>(i as Res<Invoice[]>, 'lecture des factures') ?? [])
       setLines(ok<InvoiceLine[]>(l as Res<InvoiceLine[]>, 'lecture des lignes de facture') ?? [])
       setLiens(ok<InvoiceSale[]>(li as Res<InvoiceSale[]>, 'lecture des ventes facturées') ?? [])
       setPayments(ok<Payment[]>(p as Res<Payment[]>, 'lecture des paiements') ?? [])
-      setSales(ok<Sale[]>(s as Res<Sale[]>, 'lecture des ventes') ?? [])
+      setSales((ok<Sale[]>(s as Res<Sale[]>, 'lecture des ventes') ?? []).filter(v => !deCaisse.has(v.id)))
       setSaleLines(ok<SaleLine[]>(sl as Res<SaleLine[]>, 'lecture des lignes de vente') ?? [])
       setClients(ok<Client[]>(c as Res<Client[]>, 'lecture des clients') ?? [])
       setTaux(ok<VatRate[]>(t as Res<VatRate[]>, 'lecture des taux de TVA') ?? [])

@@ -65,7 +65,9 @@ export default function Ventes({ ctx }: { ctx: any }) {
 
   const ca = chiffreAffaires(ventes)
   const totalTiges = ventes.reduce((s, v) => s + tigesVente(v), 0)
-  const prixMoyen = moyenneCentimes(ca, totalTiges)
+  // Prix moyen à la tige : sur les ventes qui comptent des tiges (une fin de marché n'en compte pas)
+  const prixMoyen = moyenneCentimes(chiffreAffaires(ventes.filter(v => tigesVente(v) > 0)), totalTiges)
+  const deCaisse = (v: V) => com.ventesCaisse.has(v.id)
   const goal = objectifCentimes(ctx.activeSeason?.revenue_goal)
   const pct = goal ? Math.min(100, (ca / goal) * 100) : 0
 
@@ -138,7 +140,12 @@ export default function Ventes({ ctx }: { ctx: any }) {
   ) : null)
 
   const detail = (v: V) => (
-    v.lignes.length > 0 ? (
+    deCaisse(v) ? (
+      <p className="num text-xs text-fg-muted">
+        Vente globale saisie en fin de marché{v.total_ttc != null ? ` : ${formatEuros(eurosEnCentimes(v.total_ttc))} TTC encaissés` : ''}.
+        Elle se modifie ou se supprime depuis l’écran Fin de marché.
+      </p>
+    ) : v.lignes.length > 0 ? (
       <ul className="space-y-1">
         {v.lignes.map(l => (
           <li key={l.id} className="num flex items-baseline gap-3 text-xs">
@@ -270,7 +277,7 @@ export default function Ventes({ ctx }: { ctx: any }) {
                         {detail(v)}
                         <div className="mt-2 flex justify-end gap-2">
                           {actionFacturer(v)}
-                          <Button variant="danger-ghost" size="sm" onClick={() => remove(v)}><Trash2 className="h-4 w-4" /> Supprimer</Button>
+                          {!deCaisse(v) && <Button variant="danger-ghost" size="sm" onClick={() => remove(v)}><Trash2 className="h-4 w-4" /> Supprimer</Button>}
                         </div>
                       </div>
                     )}
@@ -320,9 +327,11 @@ export default function Ventes({ ctx }: { ctx: any }) {
                             </span>
                           </td>
                           <td className="w-px text-right">
-                            <Button variant="ghost" size="icon-sm" onClick={() => remove(v)} aria-label={`Supprimer la vente du ${jourLivraison(v.date, today, false)}`}>
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
+                            {!deCaisse(v) && (
+                              <Button variant="ghost" size="icon-sm" onClick={() => remove(v)} aria-label={`Supprimer la vente du ${jourLivraison(v.date, today, false)}`}>
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+                            )}
                           </td>
                         </tr>
                         {open && (

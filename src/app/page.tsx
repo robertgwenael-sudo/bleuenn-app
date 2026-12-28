@@ -11,6 +11,7 @@ import QuoiSemer from '@/components/QuoiSemer'
 import Calendar from '@/components/Calendar'
 import Recoltes from '@/components/Recoltes'
 import Ventes from '@/components/Ventes'
+import Caisse from '@/components/Caisse'
 import Commandes from '@/components/Commandes'
 import Disponibilite from '@/components/Disponibilite'
 import Verification from '@/components/Verification'
@@ -134,6 +135,7 @@ export default function Home() {
       {section === 'quoi-semer' && <QuoiSemer ctx={ctx} />}
       {section === 'calendrier' && <Calendar ctx={ctx} />}
       {section === 'recoltes' && <Recoltes ctx={ctx} />}
+      {section === 'caisse' && <Caisse ctx={ctx} onNav={setSection} />}
       {section === 'ventes' && <Ventes ctx={ctx} />}
       {section === 'commandes' && <Commandes ctx={ctx} />}
       {section === 'disponibilite' && <Disponibilite ctx={ctx} />}

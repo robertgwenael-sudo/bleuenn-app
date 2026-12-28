@@ -1,13 +1,13 @@
 import {
   LayoutDashboard, Fence, Sprout, CalendarRange, Scissors, Store, PackageOpen,
-  Flower2, ChartNoAxesCombined, BookOpen, TableProperties, ListChecks, Scale, Calculator, Users, Truck, PiggyBank, FileDown, NotebookPen, ReceiptText, Factory, Landmark, ScanLine, type LucideIcon,
+  Flower2, ChartNoAxesCombined, BookOpen, TableProperties, ListChecks, Scale, Calculator, Users, Truck, PiggyBank, FileDown, NotebookPen, ReceiptText, Factory, Landmark, ScanLine, Wallet, type LucideIcon,
 } from 'lucide-react'
 
 export type SectionId =
   | 'dashboard' | 'jardins' | 'semis' | 'calendrier' | 'recoltes' | 'ventes'
   | 'commandes' | 'disponibilite' | 'analytique' | 'catalogue' | 'verification'
   | 'taches' | 'reel' | 'clients' | 'livraisons' | 'rentabilite' | 'exports' | 'journal' | 'factures' | 'fournisseurs'
-  | 'gestion' | 'justificatifs' | 'quoi-semer'
+  | 'gestion' | 'justificatifs' | 'quoi-semer' | 'caisse'
 
 export type Section = { id: SectionId; label: string; short: string; icon: LucideIcon; key: string; description: string }
 
@@ -37,6 +37,7 @@ export const SECTIONS: Section[] = [
   { id: 'livraisons', label: 'Commandes clients', short: 'Cdes', icon: Truck, key: 'b', description: 'Commandes à préparer et livrer' },
   { id: 'factures', label: 'Factures & paiements', short: 'Factures', icon: ReceiptText, key: 'f', description: 'Factures numérotées, avoirs, encaissements' },
   { id: 'clients', label: 'Clients', short: 'Clients', icon: Users, key: 'l', description: 'Fleuristes, particuliers, mariages' },
+  { id: 'caisse', label: 'Fin de marché', short: 'Caisse', icon: Wallet, key: 'w', description: 'Encaissé du marché et fond de caisse' },
   { id: 'ventes', label: 'Ventes', short: 'Ventes', icon: Store, key: 'v', description: 'Ventes par canal' },
   { id: 'fournisseurs', label: 'Fournisseurs', short: 'Fourniss.', icon: Factory, key: 'u', description: 'Semenciers, pépinières, fournitures' },
   { id: 'commandes', label: 'Achats & bons de commande', short: 'Graines', icon: PackageOpen, key: 'o', description: 'Besoins et commandes de semences' },
@@ -48,13 +49,15 @@ export const SECTIONS: Section[] = [
 export const NAV_GROUPS: { label: string; ids: SectionId[] }[] = [
   { label: 'Pilotage', ids: ['dashboard', 'taches', 'rentabilite', 'gestion', 'justificatifs', 'analytique'] },
   { label: 'Cultures', ids: ['jardins', 'quoi-semer', 'semis', 'calendrier', 'journal', 'disponibilite'] },
-  { label: 'Commercial', ids: ['livraisons', 'ventes', 'factures', 'clients'] },
+  { label: 'Commercial', ids: ['caisse', 'livraisons', 'ventes', 'factures', 'clients'] },
   { label: 'Référentiel', ids: ['catalogue', 'commandes', 'fournisseurs', 'verification', 'exports'] },
 ]
 
 /** Raccourcis de la barre basse mobile (le reste est dans le tiroir). */
 // Récoltes : hors barre basse (Marine ne les saisit pas), toujours accessible depuis le menu complet.
-export const MOBILE_TABS: SectionId[] = ['dashboard', 'quoi-semer', 'ventes', 'calendrier']
+// Fin de marché à la place de Ventes (12/2026) : c'est la saisie de chaque fin de marché, au téléphone ;
+// l'écran Ventes reste dans le menu complet et se rejoint depuis la Fin de marché.
+export const MOBILE_TABS: SectionId[] = ['dashboard', 'quoi-semer', 'caisse', 'calendrier']
 
 /** Sections proposées dans les menus, la palette et les raccourcis. */
 export const SECTIONS_VISIBLES: Section[] = SECTIONS.filter(s => !SECTIONS_MASQUEES.has(s.id))
