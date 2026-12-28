@@ -1,12 +1,15 @@
 'use client'
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { ArrowRight, CalendarCheck, Shovel, Trash2, Undo2, X } from 'lucide-react'
+import { ArrowRight, CalendarCheck, Copy, Shovel, Trash2, Undo2, X } from 'lucide-react'
 import type { PlantingFull, CultureCatalog } from '@/lib/types'
-import { Badge, Button, Field, Input, SearchInput, TypeBadge, TYPE_LABEL, cn, useConfirm } from '@/components/ui'
+import { Badge, Button, Field, Input, SearchInput, Select, TypeBadge, TYPE_LABEL, cn, useConfirm } from '@/components/ui'
 import {
   ajouterJours, conflitsSiAjout, cycleDe, dateSuggeree, delaiAConfirmer, estDateValide, estSansFin, floraisonARenseigner, formatJourMois,
   libreAPartirDu, periodeOccupation, premiereRecolte, segmentsOccupation, dureeJours, type CycleCulture, type PlantingOccupation,
+  calculerProduction, eurosEnCentimes, formatEuros, tauxDeLaFerme, texteCalcul, type TauxPertes,
+  RACCOURCIS_SEMAINES, dateSuccession, decalageParDefaut, joursEffectifs, lireDecalage, lirePrixPlantation, lireRendementPlantation,
+  texteSurcharge, valeurSurcharge, type Surcharge,
 } from '@/lib/domain'
 import { AvertissementSaisie, calculables, periodeSure } from './Occupation'
 import { CycleBadge } from './Cycle'
@@ -26,9 +29,14 @@ import { ChoixSaison } from '@/components/saisons/ChoixSaison'
 // pas de dates de récolte (null), jamais devinées.
 type Cycle = { jc: number; jch: number; jr: number; semisDirect: boolean; cycle: CycleCulture; floraison: string | null; delai: number | null }
 
-function cycleCulture(c: CultureCatalog): Cycle {
+/**
+ * Cycle d'une culture du catalogue ; `o` : surcharges de jours d'une
+ * plantation existante, appliquées comme le fait le trigger.
+ */
+function cycleCulture(c: CultureCatalog, o: Partial<Pick<PlantingFull, 'jours_cellule_override' | 'jours_champ_override' | 'jours_recolte_override'>> = {}): Cycle {
+  const j = joursEffectifs(c, o, false)
   return {
-    jc: c.jours_cellule || 0, jch: c.jours_champ, jr: c.jours_recolte ?? 21,
+    jc: j.jc, jch: j.jch, jr: j.jr,
     semisDirect: !!c.semis_direct, cycle: cycleDe(c),
     floraison: c.debut_floraison ?? null, delai: c.delai_premiere_floraison_jours ?? null,
   }
@@ -182,45 +190,163 @@ function CaseAchatPlant({ checked, onChange, label = 'Plant acheté' }: { checke
   )
 }
 
+// ─── Culture et planche (modification, duplication) ──────────
+function ChoixCulturePlanche({ ctx, cultureId, plancheId, onCulture, onPlanche }: {
+  ctx: any; cultureId: string; plancheId: string; onCulture: (id: string) => void; onPlanche: (id: string) => void
+}) {
+  const catalog: CultureCatalog[] = [...(ctx.catalog || [])].sort((a: CultureCatalog, b: CultureCatalog) => a.name.localeCompare(b.name, 'fr'))
+  const gardens: any[] = ctx.gardens || []
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <Field label="Culture" hint="Dates et estimations recalculées pour la culture choisie.">
+        <Select aria-label="Culture de la plantation" className="h-11" value={cultureId} onChange={e => onCulture(e.target.value)}>
+          {!catalog.some(c => c.id === cultureId) && <option value={cultureId}>Culture actuelle (hors catalogue)</option>}
+          {catalog.map(c => <option key={c.id} value={c.id}>{c.name}{cycleDe(c) !== 'annuelle' ? ` (${cycleDe(c)})` : ''}</option>)}
+        </Select>
+      </Field>
+      <Field label="Planche">
+        <Select aria-label="Planche de la plantation" className="h-11" value={plancheId} onChange={e => onPlanche(e.target.value)}>
+          {gardens.map(g => (
+            <optgroup key={g.id} label={g.name}>
+              {(g.planches || []).map((pl: any) => <option key={pl.id} value={pl.id}>{g.name} › {pl.name} ({fmtM2(Number(pl.surface_m2))} m²)</option>)}
+            </optgroup>
+          ))}
+        </Select>
+      </Field>
+    </div>
+  )
+}
+
+// ─── Prix et rendement propres à la plantation (prix_override, rendement_override) ──
+// Vide = valeur du catalogue (NULL en base). L'estimation reprend les formules
+// du trigger 015 (`calculerProduction`), avec les taux de pertes de la ferme.
+function tauxFerme(ctx: any): TauxPertes {
+  try { return tauxDeLaFerme(ctx.farm) } catch (e) {
+    console.error('[plantation] taux de pertes illisibles', e)
+    return tauxDeLaFerme(null)
+  }
+}
+
+function prixCatalogue(c: CultureCatalog | undefined): string {
+  if (!c || c.prix_tige === null || c.prix_tige === undefined || Number(c.prix_tige) <= 0) return 'non renseigné'
+  try { return formatEuros(eurosEnCentimes(c.prix_tige)) } catch { return 'illisible' }
+}
+function rendementCatalogue(c: CultureCatalog | undefined): string {
+  if (!c || c.rendement_plant === null || c.rendement_plant === undefined || Number(c.rendement_plant) <= 0) return 'non renseigné'
+  return `${texteSurcharge(c.rendement_plant)} tige${Number(c.rendement_plant) > 1 ? 's' : ''}`
+}
+
+/** Estimation de la plantation saisie : plants, tiges nettes, revenu. */
+function estimer(ctx: any, c: CultureCatalog | undefined, surface: number, achatPlant: boolean, jr: number, prix: Surcharge, rendement: Surcharge) {
+  if (!c || prix.etat === 'invalide' || rendement.etat === 'invalide') return null
+  try {
+    return calculerProduction({
+      surface_m2: surface, rangs_par_planche: c.rangs_par_planche, espacement_cm: c.espacement_cm,
+      graines_par_plant: c.graines_par_plant,
+      rendement: rendement.etat === 'ok' ? rendement.valeur : c.rendement_plant,
+      prix_tige: prix.etat === 'ok' ? prix.valeur : c.prix_tige,
+      jours_recolte: jr, achat_plant: achatPlant, culture_type: c.type,
+    }, tauxFerme(ctx))
+  } catch (e) {
+    console.error('[plantation] estimation', e)
+    return null
+  }
+}
+
+function SurchargesProduction({ culture, prixTxt, rendTxt, onPrix, onRend, prix, rendement, estimation, vivace, nom }: {
+  culture: CultureCatalog | undefined; prixTxt: string; rendTxt: string; onPrix: (v: string) => void; onRend: (v: string) => void
+  prix: Surcharge; rendement: Surcharge; estimation: ReturnType<typeof estimer>; vivace: boolean; nom?: string
+}) {
+  const suffixe = nom ? ` : ${nom}` : ''
+  return (
+    <div className="space-y-3 rounded-xl border border-border p-3.5">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label={`Prix par tige pour cette plantation (sinon catalogue : ${prixCatalogue(culture)})`}
+          error={prix.etat === 'invalide' ? prix.message : undefined}>
+          <Input inputMode="decimal" className="h-11" value={prixTxt} onChange={e => onPrix(e.target.value)} placeholder="Prix du catalogue"
+            aria-label={`Prix par tige pour cette plantation${suffixe}`} />
+        </Field>
+        <Field label={`Rendement par plant (sinon catalogue : ${rendementCatalogue(culture)})`}
+          error={rendement.etat === 'invalide' ? rendement.message : undefined}>
+          <Input inputMode="decimal" className="h-11" value={rendTxt} onChange={e => onRend(e.target.value)} placeholder="Rendement du catalogue"
+            aria-label={`Rendement par plant pour cette plantation${suffixe}`} />
+        </Field>
+      </div>
+      <p className="num text-xs text-fg-muted">
+        {estimation ? <>
+          Plants : <strong className="text-fg">{texteCalcul(estimation.plants)}</strong>
+          {' · '}Tiges nettes{vivace ? ' par an' : ''} : <strong className="text-fg">{texteCalcul(estimation.tigesNettes)}</strong>
+          {' · '}<output aria-label={`Revenu estimé${suffixe}`}>Revenu estimé{vivace ? ' par an' : ''} : <strong className="text-fg">{texteCalcul(estimation.revenu, formatEuros)}</strong></output>
+        </> : <output aria-label={`Revenu estimé${suffixe}`}>Revenu estimé : non calculable tant que la saisie est incomplète.</output>}
+      </p>
+    </div>
+  )
+}
+
 // ─── Formulaire modification plantation ──────────────
 // (logique identique à celle des anciennes sections Jardins, Calendrier et Vérification)
-export function EditPlantingForm({ planting, ctx, onClose }: { planting: PlantingFull; ctx: any; onClose: () => void }) {
+export function EditPlantingForm({ planting, ctx, onClose, onDupliquer }: {
+  planting: PlantingFull; ctx: any; onClose: () => void
+  /** Ouvre la duplication ailleurs (titre de fenêtre adapté) ; à défaut, elle s'ouvre à la place du formulaire. */
+  onDupliquer?: () => void
+}) {
+  const [duplication, setDuplication] = useState(false)
+  if (duplication) return <DuplicatePlantingForm source={planting} ctx={ctx} onClose={onClose} />
+  return <EditPlantingFormContenu planting={planting} ctx={ctx} onClose={onClose} onDupliquer={onDupliquer ?? (() => setDuplication(true))} />
+}
+
+function EditPlantingFormContenu({ planting, ctx, onClose, onDupliquer }: { planting: PlantingFull; ctx: any; onClose: () => void; onDupliquer: () => void }) {
   const confirm = useConfirm()
   const today: string = ctx.today
+  const [cultureId, setCultureId] = useState(planting.culture_id)
+  const [plancheId, setPlancheId] = useState(planting.planche_id)
   const [dateSemis, setDateSemis] = useState(planting.date_semis)
   const [surfaceM2, setSurfaceM2] = useState(planting.surface_m2)
   const [notes, setNotes] = useState(planting.planting_notes ?? planting.notes ?? '')
   const [achatPlant, setAchatPlant] = useState(!!planting.achat_plant)
+  const [prixTxt, setPrixTxt] = useState(texteSurcharge(planting.prix_override))
+  const [rendTxt, setRendTxt] = useState(texteSurcharge(planting.rendement_override))
   const [dateArrachage, setDateArrachage] = useState(planting.arrachee_le ?? (today >= planting.date_semis ? today : planting.date_semis))
   const [loading, setLoading] = useState(false)
   const pepiniere = useControlePepiniere(ctx)
-  const controlePep = pepiniere.controler({ id: planting.id, culture_id: planting.culture_id, date_semis: dateSemis, surface_m2: surfaceM2, achat_plant: achatPlant, base: planting })
+  const cultureChangee = cultureId !== planting.culture_id
+  const plancheChangee = plancheId !== planting.planche_id
+  const controlePep = pepiniere.controler({ id: planting.id, culture_id: cultureId, date_semis: dateSemis, surface_m2: surfaceM2, achat_plant: achatPlant, base: cultureChangee ? undefined : planting })
 
-  // Jours en cellule du catalogue : la vue renvoie 0 pour un plant acheté
-  const cat: CultureCatalog | undefined = (ctx.catalog || []).find((c: CultureCatalog) => c.id === planting.culture_id)
-  const jcCatalogue = planting.achat_plant ? (cat ? (planting.jours_cellule_override || cat.jours_cellule || 0) : 0) : (planting.jours_cellule || 0)
-  const cycle: Cycle = {
-    jc: jcCatalogue, jch: planting.jours_champ || 0, jr: planting.jours_recolte || 21,
+  // Cycle : catalogue de la culture choisie + surcharges de jours de la plantation (comme le trigger)
+  const cat: CultureCatalog | undefined = (ctx.catalog || []).find((c: CultureCatalog) => c.id === cultureId)
+  const cycle: Cycle = cat ? cycleCulture(cat, planting) : {
+    jc: planting.jours_cellule || 0, jch: planting.jours_champ || 0, jr: planting.jours_recolte || 21,
     semisDirect: !!planting.semis_direct, cycle: cycleDe(planting),
     floraison: planting.debut_floraison ?? null, delai: planting.delai_premiere_floraison_jours ?? null,
   }
+  const cultureName = cat?.name ?? planting.culture_name
   const vivace = cycle.cycle === 'vivace'
-  const v = verifierOccupation(ctx, planting.planche_id, {
-    id: planting.id, dateSemis, surface: surfaceM2, cultureName: planting.culture_name,
+  const v = verifierOccupation(ctx, plancheId, {
+    id: planting.id, dateSemis, surface: surfaceM2, cultureName,
     cycle, achatPlant, arracheeLe: planting.arrachee_le,
   })
   const anneeRef = Number((today || dateSemis || '2000').slice(0, 4))
+  const prix = lirePrixPlantation(prixTxt)
+  const rendement = lireRendementPlantation(rendTxt)
+  const estimation = estimer(ctx, cat, surfaceM2, achatPlant, cycle.jr, prix, rendement)
+  const saisieInvalide = prix.etat === 'invalide' || rendement.etat === 'invalide'
 
   const submit = async (e?: React.FormEvent) => {
     e?.preventDefault()
-    if (!dateSemis || surfaceM2 <= 0) return
+    if (!dateSemis || surfaceM2 <= 0 || saisieInvalide) return
     setLoading(true)
-    const ok = await ctx.updatePlanting(planting.id, { date_semis: dateSemis, surface_m2: surfaceM2, notes: notes || null, achat_plant: achatPlant })
+    const ok = await ctx.updatePlanting(planting.id, {
+      ...(cultureChangee ? { culture_id: cultureId } : {}),
+      ...(plancheChangee ? { planche_id: plancheId } : {}),
+      date_semis: dateSemis, surface_m2: surfaceM2, notes: notes || null, achat_plant: achatPlant,
+      prix_override: valeurSurcharge(prix), rendement_override: valeurSurcharge(rendement),
+    })
     setLoading(false)
     if (ok === false) return
-    pepiniere.avertir(controlePep, planting.culture_name)
-    toast.success(`${planting.culture_name} mis à jour`, {
-      description: v.conflits.length ? 'Attention : la planche est en conflit de surface sur cette période.' : `${achatPlant ? 'Plantation' : 'Semis'} le ${formatJourMois(dateSemis, anneeRef)}`,
+    pepiniere.avertir(controlePep, cultureName)
+    toast.success(`${cultureName} mis à jour`, {
+      description: v.conflits.length ? 'Attention : la planche est en conflit de surface sur cette période.' : `${plancheChangee ? `${v.plancheName}, ` : ''}${achatPlant ? 'plantation' : 'semis'} le ${formatJourMois(dateSemis, anneeRef)}`,
     })
     onClose()
   }
@@ -256,15 +382,15 @@ export function EditPlantingForm({ planting, ctx, onClose }: { planting: Plantin
   return (
     <form onSubmit={submit} className="space-y-5">
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-xl border border-border bg-surface-2/60 p-3.5 text-xs sm:grid-cols-3">
-        <div className="col-span-2 sm:col-span-1"><dt className="text-fg-subtle">Type</dt><dd className="mt-0.5 flex flex-wrap items-center gap-1.5 font-medium text-fg"><TypeBadge type={planting.culture_type} />{TYPE_LABEL[planting.culture_type]}<CycleBadge cycle={planting.cycle} masquerAnnuelle /></dd></div>
-        <div><dt className="text-fg-subtle">Emplacement</dt><dd className="mt-0.5 font-medium text-fg">{planting.garden_name} · {planting.planche_name}</dd></div>
+        <div className="col-span-2 sm:col-span-1"><dt className="text-fg-subtle">Type</dt><dd className="mt-0.5 flex flex-wrap items-center gap-1.5 font-medium text-fg"><TypeBadge type={cat?.type ?? planting.culture_type} />{TYPE_LABEL[cat?.type ?? planting.culture_type]}<CycleBadge cycle={cat?.cycle ?? planting.cycle} masquerAnnuelle /></dd></div>
+        <div><dt className="text-fg-subtle">Emplacement</dt><dd className="mt-0.5 font-medium text-fg">{plancheChangee ? v.plancheName : `${planting.garden_name} · ${planting.planche_name}`}</dd></div>
         {planting.season_name && <div><dt className="text-fg-subtle">Saison</dt><dd className="mt-0.5 font-medium text-fg">{planting.season_name}</dd></div>}
         {cycle.cycle === 'annuelle'
           ? <div><dt className="text-fg-subtle">Cycle (cellule / champ / récolte)</dt><dd className="num mt-0.5 font-medium text-fg">{achatPlant ? 0 : cycle.jc} / {cycle.jch} / {cycle.jr} j</dd></div>
           : <div><dt className="text-fg-subtle">Floraison (début, délai, récolte)</dt><dd className="num mt-0.5 font-medium text-fg">{cycle.floraison ?? 'à renseigner'}, {cycle.delai ?? 'délai à confirmer'}{cycle.delai != null ? ' j' : ''}, {cycle.jr} j</dd></div>}
-        <div><dt className="text-fg-subtle">Plants</dt><dd className="num mt-0.5 font-medium text-fg">{planting.plants_count}</dd></div>
-        <div><dt className="text-fg-subtle">Tiges nettes{vivace ? ' par an' : ''}</dt><dd className="num mt-0.5 font-medium text-fg">{planting.tiges_estimees}</dd></div>
       </dl>
+
+      <ChoixCulturePlanche ctx={ctx} cultureId={cultureId} plancheId={plancheId} onCulture={setCultureId} onPlanche={setPlancheId} />
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label={achatPlant ? 'Date de plantation' : 'Date de semis'}>
@@ -280,11 +406,14 @@ export function EditPlantingForm({ planting, ctx, onClose }: { planting: Plantin
 
       <AvertissementSaisie projetId={planting.id} conflits={v.conflits} plancheM2={v.plancheM2} surface={surfaceM2} libre={v.libre}
         semisSuggere={v.semisSuggere} dateSemis={dateSemis} onUseDate={setDateSemis} today={today} />
-      <AlertePepiniere controle={controlePep} culture={planting.culture_name} />
+      <AlertePepiniere controle={controlePep} culture={cultureName} />
 
-      {v.dates && <DatesPreview title="Dates recalculées" vivace={vivace} delaiNonConfirme={delaiAConfirmer(planting)} plantation={formatJourMois(v.dates.plantation, anneeRef)} recolte={fmtDate(v.dates.recolte, anneeRef)} fin={fmtDate(v.dates.fin, anneeRef)} />}
+      {v.dates && <DatesPreview title="Dates recalculées" vivace={vivace} delaiNonConfirme={delaiAConfirmer(cat ?? planting)} plantation={formatJourMois(v.dates.plantation, anneeRef)} recolte={fmtDate(v.dates.recolte, anneeRef)} fin={fmtDate(v.dates.fin, anneeRef)} />}
 
-      {vivace && (
+      <SurchargesProduction culture={cat} prixTxt={prixTxt} rendTxt={rendTxt} onPrix={setPrixTxt} onRend={setRendTxt}
+        prix={prix} rendement={rendement} estimation={estimation} vivace={vivace} />
+
+      {vivace && !cultureChangee && (
         <section aria-label="Arrachage" className="rounded-xl border border-border p-3.5">
           {planting.arrachee_le ? (
             <div className="flex flex-wrap items-center gap-3 text-xs">
@@ -312,8 +441,140 @@ export function EditPlantingForm({ planting, ctx, onClose }: { planting: Plantin
         <Button variant="danger-ghost" onClick={handleDelete} className="sm:mr-auto">
           <Trash2 className="h-4 w-4" />Supprimer de la planche
         </Button>
+        {cycleDe(planting) !== 'vivace' && (
+          <Button variant="secondary" onClick={onDupliquer} title="Créer une succession : même culture, même planche, semis décalé">
+            <Copy className="h-4 w-4" />Dupliquer
+          </Button>
+        )}
         <Button variant="secondary" onClick={onClose}>Annuler</Button>
-        <Button type="submit" loading={loading} disabled={!dateSemis || surfaceM2 <= 0}>{v.conflits.length ? 'Enregistrer malgré le conflit' : 'Enregistrer'}</Button>
+        <Button type="submit" loading={loading} disabled={!dateSemis || surfaceM2 <= 0 || saisieInvalide}>{v.conflits.length ? 'Enregistrer malgré le conflit' : 'Enregistrer'}</Button>
+      </div>
+    </form>
+  )
+}
+
+// ─── Duplication d'une plantation (succession) ──────────────────
+// Même culture, planche, surface, plant acheté, surcharges ; semis décalé.
+// Décalage proposé : la durée de récolte (la succession prend le relais
+// quand la précédente finit), raccourcis 1 à 4 semaines, saisie libre.
+// Saison proposée = année de la 1re récolte (016). Conflit de surface et
+// capacité de la pépinière : alertes non bloquantes.
+export function DuplicatePlantingForm({ source, ctx, onClose }: { source: PlantingFull; ctx: any; onClose: () => void }) {
+  const today: string = ctx.today
+  const decalageInitial = decalageParDefaut(source.jours_recolte)
+  const [cultureId, setCultureId] = useState(source.culture_id)
+  const [plancheId, setPlancheId] = useState(source.planche_id)
+  const [decalageTxt, setDecalageTxt] = useState(decalageInitial === null ? '' : String(decalageInitial))
+  const [dateSemis, setDateSemis] = useState(decalageInitial === null ? '' : dateSuccession(source.date_semis, decalageInitial))
+  const [surfaceM2, setSurfaceM2] = useState(Number(source.surface_m2))
+  const [achatPlant, setAchatPlant] = useState(!!source.achat_plant)
+  const [prixTxt, setPrixTxt] = useState(texteSurcharge(source.prix_override))
+  const [rendTxt, setRendTxt] = useState(texteSurcharge(source.rendement_override))
+  const [seasonId, setSeasonId] = useState('')
+  const [loading, setLoading] = useState(false)
+  const pepiniere = useControlePepiniere(ctx)
+
+  const memeCulture = cultureId === source.culture_id
+  const cat: CultureCatalog | undefined = (ctx.catalog || []).find((c: CultureCatalog) => c.id === cultureId)
+  // Surcharges de jours recopiées seulement pour la même culture
+  const joursSource = memeCulture ? source : {}
+  const cycle: Cycle | null = cat ? cycleCulture(cat, joursSource) : null
+  const cultureName = cat?.name ?? source.culture_name
+  const vivace = cycle?.cycle === 'vivace'
+  const v = verifierOccupation(ctx, plancheId, { id: 'projet:succession', dateSemis, surface: surfaceM2, cultureName, cycle, achatPlant })
+  const controlePep = pepiniere.controler({ culture_id: cultureId, date_semis: dateSemis, surface_m2: surfaceM2, achat_plant: achatPlant })
+  const anneeRef = Number((today || source.date_semis || '2000').slice(0, 4))
+  const prix = lirePrixPlantation(prixTxt)
+  const rendement = lireRendementPlantation(rendTxt)
+  const estimation = estimer(ctx, cat, surfaceM2, achatPlant, cycle?.jr ?? 21, prix, rendement)
+  const decalage = lireDecalage(decalageTxt)
+  const valide = estDateValide(dateSemis) && surfaceM2 > 0 && !!cat && prix.etat !== 'invalide' && rendement.etat !== 'invalide'
+
+  const appliquerDecalage = (txt: string) => {
+    setDecalageTxt(txt)
+    const d = lireDecalage(txt)
+    if (d !== null) setDateSemis(dateSuccession(source.date_semis, d))
+  }
+
+  const submit = async (e?: React.FormEvent) => {
+    e?.preventDefault()
+    if (!valide) return
+    setLoading(true)
+    const jours: Record<string, number> = {}
+    if (memeCulture) {
+      if (source.jours_cellule_override) jours.jours_cellule_override = Number(source.jours_cellule_override)
+      if (source.jours_champ_override != null) jours.jours_champ_override = Number(source.jours_champ_override)
+      if (source.jours_recolte_override != null) jours.jours_recolte_override = Number(source.jours_recolte_override)
+    }
+    const cree = await ctx.createPlanting(plancheId, cultureId, dateSemis, surfaceM2, {
+      ...jours, achat_plant: achatPlant,
+      prix_override: valeurSurcharge(prix), rendement_override: valeurSurcharge(rendement),
+      ...(seasonId ? { season_id: seasonId } : {}),
+    })
+    setLoading(false)
+    if (!cree) return
+    pepiniere.avertir(controlePep, cultureName)
+    toast.success(`${cultureName} dupliqué`, {
+      description: `${v.plancheName}, ${achatPlant ? 'plantation' : 'semis'} le ${formatJourMois(dateSemis, anneeRef)}${v.conflits.length ? ', en conflit de surface sur la période' : ''}`,
+    })
+    onClose()
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-5" aria-label={`Dupliquer ${source.culture_name}`}>
+      <p className="rounded-xl bg-surface-2/60 px-3.5 py-2.5 text-xs text-fg-muted">
+        Succession de <strong className="text-fg">{source.culture_name}</strong> ({source.garden_name} · {source.planche_name}),
+        {source.achat_plant ? ' plantée' : ' semée'} le <strong className="text-fg">{formatJourMois(source.date_semis, anneeRef)}</strong>.
+      </p>
+
+      <ChoixCulturePlanche ctx={ctx} cultureId={cultureId} plancheId={plancheId} onCulture={setCultureId} onPlanche={setPlancheId} />
+
+      <fieldset className="space-y-2">
+        <legend className="mb-1.5 text-xs font-medium text-fg-muted">Décalage par rapport au semis d’origine</legend>
+        <div className="flex flex-wrap items-center gap-2">
+          {decalageInitial !== null && (
+            <Button size="sm" variant={decalage === decalageInitial ? 'primary' : 'secondary'} onClick={() => appliquerDecalage(String(decalageInitial))}
+              title="Durée de récolte de la culture : la succession prend le relais quand la précédente finit">
+              Durée de récolte ({decalageInitial} j)
+            </Button>
+          )}
+          {RACCOURCIS_SEMAINES.map(n => (
+            <Button key={n} size="sm" variant={decalage === n * 7 ? 'primary' : 'secondary'} onClick={() => appliquerDecalage(String(n * 7))}>
+              {n} semaine{n > 1 ? 's' : ''}
+            </Button>
+          ))}
+          <label className="inline-flex items-center gap-1.5 text-xs text-fg-muted">
+            <Input inputMode="numeric" className="h-9 w-20" value={decalageTxt} onChange={e => appliquerDecalage(e.target.value)} aria-label="Décalage en jours" />
+            jours
+          </label>
+        </div>
+        {decalageInitial === null && !decalageTxt && <p className="text-xs text-warning">Durée de récolte inconnue : choisissez un décalage.</p>}
+        {decalageTxt !== '' && decalage === null && <p className="text-xs text-danger">Décalage illisible : un nombre entier de jours.</p>}
+      </fieldset>
+
+      <div className="grid gap-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+        <Field label={achatPlant ? 'Date de plantation' : 'Date de semis'}>
+          <Input type="date" className="h-11" value={dateSemis} onChange={e => setDateSemis(e.target.value)} required aria-label="Date de semis de la succession" />
+        </Field>
+        <Field label="Surface (m²)"
+          hint={v.dates && surfaceM2 > 0 && !v.conflits.length ? `Il restera ${fmtM2(Math.max(0, v.plancheM2 - v.picAutres - surfaceM2))} m² libres au plus chargé.` : undefined}>
+          <Input type="number" inputMode="decimal" className="h-11" min={0.5} step={0.5} value={surfaceM2} onChange={e => setSurfaceM2(+e.target.value)} />
+        </Field>
+        <div className="pb-3"><CaseAchatPlant checked={achatPlant} onChange={setAchatPlant} /></div>
+      </div>
+
+      <ChoixSaison ctx={ctx} dateRecolte={v.dates?.recolte ?? null} value={seasonId} onChange={setSeasonId} />
+      {v.dates && <DatesPreview title="Dates de la succession" vivace={vivace} delaiNonConfirme={cat ? delaiAConfirmer(cat) : false} plantation={formatJourMois(v.dates.plantation, anneeRef)} recolte={fmtDate(v.dates.recolte, anneeRef)} fin={fmtDate(v.dates.fin, anneeRef)} />}
+      <AvertissementSaisie projetId="projet:succession" conflits={v.conflits} plancheM2={v.plancheM2} surface={surfaceM2} libre={v.libre}
+        semisSuggere={v.semisSuggere} dateSemis={dateSemis} onUseDate={setDateSemis} today={today} />
+      <AlertePepiniere controle={controlePep} culture={cultureName} />
+
+      <SurchargesProduction culture={cat} prixTxt={prixTxt} rendTxt={rendTxt} onPrix={setPrixTxt} onRend={setRendTxt}
+        prix={prix} rendement={rendement} estimation={estimation} vivace={vivace} />
+
+      <div className="flex flex-col-reverse gap-2 border-t border-border pt-4 sm:flex-row sm:justify-end">
+        <Button variant="secondary" onClick={onClose}>Annuler</Button>
+        <Button type="submit" loading={loading} disabled={!valide}>{v.conflits.length ? 'Créer la succession malgré le conflit' : 'Créer la succession'}</Button>
       </div>
     </form>
   )
@@ -325,7 +586,7 @@ export function EditPlantingForm({ planting, ctx, onClose }: { planting: Plantin
 // la 1ère implantation possible). Les conflits avertissent sans bloquer,
 // en comptant aussi les autres cultures cochées. Une seule écriture.
 // seasonId vide = saison de l'année de la première récolte (016)
-type Ligne = { cultureId: string; dateSemis: string; surface: number; achatPlant: boolean; seasonId: string }
+type Ligne = { cultureId: string; dateSemis: string; surface: number; achatPlant: boolean; seasonId: string; prixTxt: string; rendTxt: string }
 const projetId = (cultureId: string) => `projet:${cultureId}`
 const arrondiDemiM2 = (x: number) => Math.floor(x * 2) / 2
 
@@ -356,7 +617,7 @@ export function AddPlantingForm({ plancheId, ctx, onClose }: { plancheId: string
     if (lignes.some(l => l.cultureId === c.id)) { setLignes(prev => prev.filter(l => l.cultureId !== c.id)); return }
     const dateSemis = dateSuggeree(c, today)
     // Surface libre sur la période de cette culture, déduction faite des autres cultures cochées
-    const brouillon: Ligne = { cultureId: c.id, dateSemis, surface: 1, achatPlant: false, seasonId: '' }
+    const brouillon: Ligne = { cultureId: c.id, dateSemis, surface: 1, achatPlant: false, seasonId: '', prixTxt: '', rendTxt: '' }
     const pic = verifierOccupation(ctx, plancheId, projetDe(brouillon),
       lignes.map(occupationDe).filter((x): x is PlantingOccupation => x !== null)).picAutres
     const libre = arrondiDemiM2(planche.plancheM2 - pic)
@@ -364,7 +625,8 @@ export function AddPlantingForm({ plancheId, ctx, onClose }: { plancheId: string
   }
   const maj = (cultureId: string, m: Partial<Ligne>) => setLignes(prev => prev.map(l => l.cultureId === cultureId ? { ...l, ...m } : l))
 
-  const valides = lignes.filter(l => estDateValide(l.dateSemis) && l.surface > 0)
+  const valides = lignes.filter(l => estDateValide(l.dateSemis) && l.surface > 0
+    && lirePrixPlantation(l.prixTxt).etat !== 'invalide' && lireRendementPlantation(l.rendTxt).etat !== 'invalide')
   const verifs = new Map(lignes.map(l => [l.cultureId, verifier(l)]))
   const enConflit = lignes.some(l => (verifs.get(l.cultureId)?.conflits.length ?? 0) > 0)
   const enPlace = planche.voisines.filter(p => { const per = periodeSure(p); return per ? per.fin >= today : false })
@@ -378,6 +640,7 @@ export function AddPlantingForm({ plancheId, ctx, onClose }: { plancheId: string
     setLoading(true)
     const n = await ctx.createPlantings(plancheId, lignes.map(l => ({
       culture_id: l.cultureId, date_semis: l.dateSemis, surface_m2: l.surface, achat_plant: l.achatPlant,
+      prix_override: valeurSurcharge(lirePrixPlantation(l.prixTxt)), rendement_override: valeurSurcharge(lireRendementPlantation(l.rendTxt)),
       ...(l.seasonId ? { season_id: l.seasonId } : {}),
     })))
     setLoading(false)
@@ -457,6 +720,24 @@ export function AddPlantingForm({ plancheId, ctx, onClose }: { plancheId: string
                 <AvertissementSaisie projetId={projetId(l.cultureId)} conflits={v.conflits} plancheM2={v.plancheM2} surface={l.surface} libre={v.libre}
                   semisSuggere={v.semisSuggere} dateSemis={l.dateSemis} onUseDate={d => maj(l.cultureId, { dateSemis: d })} today={today} />
                 <AlertePepiniere controle={controlesPep.get(l.cultureId) ?? null} culture={c.name} />
+                {(() => {
+                  const prix = lirePrixPlantation(l.prixTxt)
+                  const rendement = lireRendementPlantation(l.rendTxt)
+                  const specifique = l.prixTxt.trim() !== '' || l.rendTxt.trim() !== ''
+                  return (
+                    <details className="group" open={specifique || prix.etat === 'invalide' || rendement.etat === 'invalide' ? true : undefined}>
+                      <summary className="cursor-pointer list-none text-xs font-medium text-fg-muted hover:text-fg [&::-webkit-details-marker]:hidden">
+                        <span className="inline-flex items-center gap-1"><ArrowRight className="h-3 w-3 transition group-open:rotate-90" aria-hidden />Prix et rendement propres à cette plantation (facultatif)</span>
+                      </summary>
+                      <div className="mt-2">
+                        <SurchargesProduction culture={c} nom={c.name} prixTxt={l.prixTxt} rendTxt={l.rendTxt}
+                          onPrix={t => maj(l.cultureId, { prixTxt: t })} onRend={t => maj(l.cultureId, { rendTxt: t })}
+                          prix={prix} rendement={rendement} vivace={vivace}
+                          estimation={estimer(ctx, c, l.surface, l.achatPlant, cycleCulture(c).jr, prix, rendement)} />
+                      </div>
+                    </details>
+                  )
+                })()}
               </li>
             )
           })}

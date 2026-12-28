@@ -364,9 +364,11 @@ export function useBleuenn() {
     jours_cellule_override?: number
     jours_champ_override?: number
     jours_recolte_override?: number
-    rendement_override?: number
-    prix_override?: number
-    notes?: string
+    /** null = valeur du catalogue. */
+    rendement_override?: number | null
+    /** Euros par tige ; null = prix du catalogue. */
+    prix_override?: number | null
+    notes?: string | null
     achat_plant?: boolean
     /** Saison choisie ; à défaut, celle de l'année de première récolte (016). */
     season_id?: string
@@ -394,6 +396,8 @@ export function useBleuenn() {
    */
   const createPlantings = async (plancheId: string, lignes: {
     culture_id: string; date_semis: string; surface_m2: number; achat_plant?: boolean
+    /** Surcharges propres à la plantation ; null ou absent = catalogue. */
+    prix_override?: number | null; rendement_override?: number | null
     /** Saison choisie ; à défaut, celle de l'année de première récolte (016). */
     season_id?: string
   }[]): Promise<number> => {
@@ -405,6 +409,8 @@ export function useBleuenn() {
       date_semis: l.date_semis,
       surface_m2: l.surface_m2,
       achat_plant: !!l.achat_plant,
+      prix_override: l.prix_override ?? null,
+      rendement_override: l.rendement_override ?? null,
     }))).select('id')
     if (!ecrire(res, `ajout de ${lignes.length} plantation${lignes.length > 1 ? 's' : ''}`)) return 0
     await loadSeasonData(activeSeason.id)
@@ -412,6 +418,9 @@ export function useBleuenn() {
   }
 
   const updatePlanting = async (id: string, updates: {
+    /** Changer de culture ou de planche : dates et estimations recalculées par le trigger. */
+    culture_id?: string
+    planche_id?: string
     date_semis?: string
     surface_m2?: number
     achat_plant?: boolean
@@ -419,9 +428,10 @@ export function useBleuenn() {
     jours_cellule_override?: number
     jours_champ_override?: number
     jours_recolte_override?: number
-    rendement_override?: number
-    prix_override?: number
-    notes?: string
+    /** null = valeur du catalogue. */
+    rendement_override?: number | null
+    prix_override?: number | null
+    notes?: string | null
     season_id?: string
   }) => {
     const { error } = await supabase.from('plantings').update(updates).eq('id', id)
