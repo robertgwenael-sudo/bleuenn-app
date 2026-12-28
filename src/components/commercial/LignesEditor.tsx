@@ -130,7 +130,7 @@ export function LignesEditor({ lignes, onChange, catalog, tried, compact, tva }:
                   className={cn('inline-flex h-8 items-center gap-1 rounded-full border px-3 text-xs transition-colors',
                     on ? 'border-primary bg-primary-soft text-primary' : 'border-border bg-surface text-fg-muted hover:border-border-strong hover:text-fg')}>
                   {on && <Check className="h-3 w-3" aria-hidden />}{c.name}
-                  <span className="num text-fg-subtle">{formatEuros(eurosEnCentimes(c.prix_tige ?? 0))}</span>
+                  <span className="num text-fg-subtle">{c.prix_tige === null || c.prix_tige === undefined ? 'prix à saisir' : formatEuros(eurosEnCentimes(c.prix_tige))}</span>
                 </button>
               )
             })}

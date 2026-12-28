@@ -44,16 +44,20 @@ function CultureForm({ culture, ctx, onClose }: { culture: CultureCatalog | null
   const [joursCellule, setJoursCellule] = useState(culture?.jours_cellule ?? 0)
   const [joursChamp, setJoursChamp] = useState(culture?.jours_champ ?? 60)
   const [joursRecolte, setJoursRecolte] = useState(culture?.jours_recolte ?? 21)
-  const [rendement, setRendement] = useState(culture?.rendement_plant ?? 1)
-  const [prix, setPrix] = useState(culture?.prix_tige ?? 0.5)
-  const [tempGerm, setTempGerm] = useState(culture?.temp_germination ?? 20)
+  // Données de production : vide = non renseignée (null en base), jamais une valeur par
+  // défaut écrite à la place d'une donnée manquante de la charte (Quoi semer l'affiche
+  // alors « donnée manquante »).
+  const texte = (v: number | string | null | undefined) => (v === null || v === undefined ? '' : String(v).replace('.', ','))
+  const [rendement, setRendement] = useState(texte(culture?.rendement_plant))
+  const [prix, setPrix] = useState(texte(culture?.prix_tige))
+  const [tempGerm, setTempGerm] = useState(texte(culture?.temp_germination))
   const [pincer, setPincer] = useState(culture?.pincer ?? false)
   const [filet, setFilet] = useState(culture?.filet ?? false)
   const [couvreSol, setCouvreSol] = useState(culture?.couvre_sol ?? false)
   const [semisDirect, setSemisDirect] = useState(culture?.semis_direct ?? false)
-  const [espacement, setEspacement] = useState(culture?.espacement_cm ?? 20)
-  const [rangs, setRangs] = useState(culture?.rangs_par_planche ?? 5)
-  const [graines, setGraines] = useState(culture?.graines_par_plant ?? 1)
+  const [espacement, setEspacement] = useState(texte(culture?.espacement_cm))
+  const [rangs, setRangs] = useState(texte(culture?.rangs_par_planche))
+  const [graines, setGraines] = useState(texte(culture?.graines_par_plant))
   const [notes, setNotes] = useState(culture?.notes || '')
   // 013 : cycle, 1ère implantation possible (jj/mm) ; vivace et bisannuelle :
   // début de floraison (jj/mm) et délai avant 1re floraison à la place des jours au champ
@@ -66,12 +70,19 @@ function CultureForm({ culture, ctx, onClose }: { culture: CultureCatalog | null
   const [loading, setLoading] = useState(false)
   const [tried, setTried] = useState(false)
 
-  const erreurs = erreursFicheCycle({
+  /** '' → null ; « 0,5 » → 0.5 ; illisible → NaN (signalé). */
+  const lireOpt = (t: string): number | null => (t.trim() === '' ? null : Number(t.trim().replace(',', '.')))
+  const production = {
+    rendement_plant: lireOpt(rendement), prix_tige: lireOpt(prix), temp_germination: lireOpt(tempGerm),
+    espacement_cm: lireOpt(espacement), rangs_par_planche: lireOpt(rangs), graines_par_plant: lireOpt(graines),
+  }
+  const productionIllisible = Object.values(production).some(v => v !== null && !Number.isFinite(v))
+  const erreurs = [...erreursFicheCycle({
     jours_cellule: joursCellule, jours_champ: annuelle ? joursChamp : 0, jours_recolte: joursRecolte,
     cycle, premiere_implantation: implantation.trim() || null,
     debut_floraison: annuelle ? null : floraison.trim() || null,
     delai_premiere_floraison_jours: annuelle ? null : delaiNombre,
-  })
+  }), ...(productionIllisible ? ['Production : nombre illisible (laisser vide si la donnée manque)'] : [])]
 
   const submit = async (e?: React.FormEvent) => {
     e?.preventDefault()
@@ -88,13 +99,8 @@ function CultureForm({ culture, ctx, onClose }: { culture: CultureCatalog | null
       // Vivace / bisannuelle : jours au champ ignorés, valeur neutre
       jours_champ: annuelle ? joursChamp : 0,
       jours_recolte: joursRecolte,
-      rendement_plant: rendement,
-      prix_tige: prix,
-      temp_germination: tempGerm,
+      ...production,
       pincer, filet, couvre_sol: couvreSol, semis_direct: semisDirect,
-      espacement_cm: espacement,
-      rangs_par_planche: rangs,
-      graines_par_plant: graines,
       notes: notes || null,
     }
     if (isEdit && culture) {
@@ -127,6 +133,9 @@ function CultureForm({ culture, ctx, onClose }: { culture: CultureCatalog | null
   const cycleTotal = joursCellule + joursChamp + joursRecolte
   const num = (v: number, set: (n: number) => void, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
     <Input type="number" inputMode="decimal" value={v} onChange={e => set(+e.target.value)} {...props} />
+  )
+  const opt = (v: string, set: (t: string) => void) => (
+    <Input inputMode="decimal" value={v} onChange={e => set(e.target.value)} placeholder="non renseigné" />
   )
 
   return (
@@ -197,14 +206,14 @@ function CultureForm({ culture, ctx, onClose }: { culture: CultureCatalog | null
       <fieldset>
         <legend className="mb-2 text-xs font-semibold uppercase tracking-wider text-fg-subtle">Production</legend>
         <div className="grid grid-cols-3 gap-3">
-          <Field label="Rendement/plant">{num(rendement, setRendement, { min: 0, step: 0.5 })}</Field>
-          <Field label="Prix/tige (€)">{num(prix, setPrix, { min: 0, step: 0.05 })}</Field>
-          <Field label="Temp. germ. (°C)">{num(tempGerm, setTempGerm)}</Field>
+          <Field label="Rendement/plant">{opt(rendement, setRendement)}</Field>
+          <Field label="Prix/tige (€)">{opt(prix, setPrix)}</Field>
+          <Field label="Temp. germ. (°C)">{opt(tempGerm, setTempGerm)}</Field>
           {/* 015 : sens du tableur de Marine, « MARINE espacement sur les plants (cm) » ;
               2,54 (1 pouce) et 22,86 (9 pouces) doivent passer, d'où le pas au centième. */}
-          <Field label="Espacement sur le rang (cm)">{num(espacement, setEspacement, { min: 0.5, step: 0.01 })}</Field>
-          <Field label="Rangs/planche (20 × 1 m)">{num(rangs, setRangs, { min: 1 })}</Field>
-          <Field label="Graines par motte">{num(graines, setGraines, { min: 1 })}</Field>
+          <Field label="Espacement sur le rang (cm)">{opt(espacement, setEspacement)}</Field>
+          <Field label="Rangs/planche (20 × 1 m)">{opt(rangs, setRangs)}</Field>
+          <Field label="Graines par motte">{opt(graines, setGraines)}</Field>
         </div>
       </fieldset>
 
