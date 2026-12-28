@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase'
 import { avecDatesDeRecolte, sansDatesDeRecolte } from '@/lib/domain/cultures'
+import { centimesEnEuros } from '@/lib/domain/montants'
 import { dateRecoltePrevue, nomSaisonParDefaut, phraseRattachement, saisonDeLAnnee, saisonProposee } from '@/lib/domain/saisons'
 import type { ResultatReprise } from '@/lib/domain/types'
 import type {
@@ -225,7 +226,8 @@ export function useBleuenn() {
   }
 
   // ─── CRUD Saisons ──────────────────────
-  const createSeason = async (name: string, year: number, goal: number) => {
+  /** `goalCentimes` : objectif de CA en centimes, null = non renseigné (jamais de valeur par défaut). */
+  const createSeason = async (name: string, year: number, goalCentimes: number | null) => {
     // Saison = année civile (016) : une seule saison par année dans la ferme.
     const existante = saisonDeLAnnee(seasons, year, farm?.id ?? activeSeason?.farm_id)
     if (existante) {
@@ -236,7 +238,7 @@ export function useBleuenn() {
     // rattache la saison à la ferme de son créateur (créée au besoin).
     const ownsFarm = !!farm && farmTeam.some(m => m.user_id === user.id && m.role === 'owner')
     const res = await supabase.from('seasons').insert({
-      user_id: user.id, name, year, revenue_goal: goal, is_active: true,
+      user_id: user.id, name, year, revenue_goal: goalCentimes === null ? null : centimesEnEuros(goalCentimes), is_active: true,
       ...(ownsFarm ? { farm_id: farm!.id } : {}),
     }).select().single()
     const data = ecrire(res, 'création de la saison') ? res.data : null

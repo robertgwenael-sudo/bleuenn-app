@@ -16,7 +16,7 @@ export function objectifCentimes(goal: unknown): number | null {
 }
 
 /** Lit un montant saisi en euros (« 36 255 », « 36255,50 ») ; null si vide. */
-function lireMontant(saisie: string): number | null | 'invalide' {
+export function lireMontant(saisie: string): number | null | 'invalide' {
   const t = saisie.trim().replace(/\s/g, '').replace(',', '.')
   if (t === '') return null
   if (!/^\d+(\.\d{1,2})?$/.test(t)) return 'invalide'

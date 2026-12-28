@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { Button, Field, Input, cn } from '@/components/ui'
 import { AuthLayout } from '@/components/AuthLayout'
 import { photos } from '@/lib/images'
+import { lireMontant } from '@/components/saisons/ObjectifCA'
 
 export default function OnboardingModal({ ctx, onClose }: { ctx: any; onClose: () => void }) {
   const [step, setStep] = useState(1)
@@ -12,14 +13,17 @@ export default function OnboardingModal({ ctx, onClose }: { ctx: any; onClose: (
   const anneeCourante = Number((ctx.today || new Intl.DateTimeFormat('fr-CA', { timeZone: 'Europe/Paris' }).format(new Date())).slice(0, 4))
   const [seasonName, setSeasonName] = useState(String(anneeCourante))
   const [year, setYear] = useState(anneeCourante)
-  const [goal, setGoal] = useState(15000)
+  // Objectif de CA facultatif : vide = « non renseigné », modifiable ensuite (tableau de bord, Ventes)
+  const [goal, setGoal] = useState('')
+  const goalLu = lireMontant(goal)
   const [loading, setLoading] = useState(false)
 
   const handleFinish = async () => {
+    if (goalLu === 'invalide') return
     setLoading(true)
     await ctx.updateProfile({ farm_name: farmName, owner_name: ownerName })
     // La première saison crée la ferme (trigger season_set_farm), nommée comme le profil
-    await ctx.createSeason(seasonName, year, goal)
+    await ctx.createSeason(seasonName, year, goalLu)
     setLoading(false)
     onClose()
   }
@@ -51,7 +55,9 @@ export default function OnboardingModal({ ctx, onClose }: { ctx: any; onClose: (
           <Field label="Nom de la saison"><Input className="h-11" value={seasonName} onChange={e => setSeasonName(e.target.value)} /></Field>
           <div className="grid grid-cols-2 gap-4">
             <Field label="Année civile"><Input className="h-11" type="number" inputMode="numeric" value={year} onChange={e => setYear(+e.target.value)} /></Field>
-            <Field label="Objectif CA (€)"><Input className="h-11" type="number" inputMode="numeric" value={goal} onChange={e => setGoal(+e.target.value)} /></Field>
+            <Field label="Objectif CA (€), facultatif" error={goalLu === 'invalide' ? 'Montant invalide (exemple : 36 255)' : undefined}>
+              <Input className="h-11" inputMode="decimal" value={goal} onChange={e => setGoal(e.target.value)} placeholder="Non renseigné" />
+            </Field>
           </div>
           <div className="flex gap-3 pt-1">
             <Button variant="secondary" size="lg" onClick={() => setStep(1)}><ArrowLeft className="h-4 w-4" />Retour</Button>
