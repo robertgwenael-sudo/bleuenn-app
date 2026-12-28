@@ -19,6 +19,8 @@ const e = (m: Montant) => (m.etat === 'ok' ? Math.round(m.centimes / 100) : mess
 type L = [nom: string, E: number | null, F: number | null, G: number | null, H: number | null, I: number | null, prix: number | null, W: number | null]
 const d = ([, E, F, G, H, I, prix, W]: L): DonneesProduction => ({
   surface_m2: E, graines_par_plant: F, rangs_par_planche: G, espacement_cm: H, rendement: I, prix_tige: prix, jours_recolte: W,
+  // RR : toutes les semaines de récolte portent des tiges, comme la colonne P du tableur
+  culture_type: 'RR',
 })
 /** Moyenne par semaine arrondie, comme la cellule du tableur (P en tiges, S en euros). */
 const moy = (r: Repartition, div = 1) => (r.etat === 'ok' ? Math.round(r.moyenne / div) : messageManquant(r.champs))
@@ -167,7 +169,7 @@ describe('calendrier (colonnes AA à AF)', () => {
 })
 
 const P = (o: Partial<PlantingProduction>): PlantingProduction => ({
-  id: 'p', culture_id: 'c', culture_name: 'Statice', season_id: 's', surface_m2: 20, date_semis: '2026-03-15',
+  id: 'p', culture_id: 'c', culture_name: 'Statice', culture_type: 'RR', season_id: 's', surface_m2: 20, date_semis: '2026-03-15',
   jours_cellule: 30, jours_champ: 80, jours_recolte: 21, rendement: 3, prix_tige: 0.5,
   espacement_cm: 20, rangs_par_planche: 5, graines_par_plant: 1, semis_direct: false,
   garden_id: 'gB', garden_name: 'JARDIN B', planche_id: 'pl8', planche_name: 'PL 8', achat_plant: false, ...o,
@@ -302,6 +304,28 @@ describe('cohérence avec reel.ts : le prévu réparti par lundi ne dépasse jam
     expect(r.reduce((s, x) => s + x.tiges, 0)).toBe(350)
     // reel.ts répartit par semaines CIVILES touchées (S29 à S39 : 11), règle compatible : somme exacte
     expect(r).toHaveLength(11)
+  })
+})
+
+describe('règle unique de répartition : Quoi semer = Analytique / Calendrier / Disponibilité', () => {
+  // Dahlia 20 m² sur 75 j de récolte : 11 semaines de récolte.
+  for (const [type, semaines] of [['RR', 11], ['MP', 6], ['RU', 1]] as const) {
+    it(`${type} : mêmes tiges par semaine que reel.ts (${semaines} semaine${semaines > 1 ? 's' : ''} de vente)`, () => {
+      const pl = P({ culture_type: type, surface_m2: 20, rangs_par_planche: 2, espacement_cm: 40, rendement: 5, prix_tige: 1.2,
+        jours_recolte: 75, achat_plant: true, date_semis: '2026-04-15', jours_champ: 90 })
+      const l = ligneSemis(pl)
+      const pr = l.production
+      if (pr.tigesParSemaine.etat !== 'ok' || pr.caParSemaine.etat !== 'ok' || pr.tigesNettes.etat !== 'ok' || pr.revenu.etat !== 'ok') throw new Error('calcul')
+      expect(pr.semainesVente).toMatchObject({ etat: 'ok', valeur: semaines })
+      const r = repartitionPrevue(plantation({ id: 'd', culture_type: type, date_recolte: l.calendrier.recolte, date_fin: l.calendrier.fin, tiges_estimees: pr.tigesNettes.valeur }))
+      expect(r.map(x => x.tiges)).toEqual(pr.tigesParSemaine.parts)
+      expect(pr.caParSemaine.parts.reduce((a, b) => a + b, 0)).toBe(pr.revenu.centimes)
+    })
+  }
+  it('type absent : « donnée manquante », jamais une répartition devinée', () => {
+    const pr = calculerProduction({ ...d(['x', 10, 1, 5, 20, 3, 0.5, 21]), culture_type: null })
+    expect(pr.tigesParSemaine).toEqual({ etat: 'manquant', champs: ['type'] })
+    expect(pr.tigesNettes.etat).toBe('ok')
   })
 })
 

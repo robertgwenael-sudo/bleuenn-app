@@ -29,7 +29,7 @@ export function CalculLibre({ catalog, taux }: { catalog: CultureCatalog[]; taux
   const p = useMemo(() => c && surfaceOk ? calculerProduction({
     surface_m2: surface, rangs_par_planche: c.rangs_par_planche, espacement_cm: c.espacement_cm,
     graines_par_plant: c.graines_par_plant, rendement: c.rendement_plant, prix_tige: c.prix_tige,
-    jours_recolte: c.jours_recolte, achat_plant: achat,
+    jours_recolte: c.jours_recolte, culture_type: c.type, achat_plant: achat,
   }, taux) : null, [c, surface, surfaceOk, achat, taux])
 
   return (

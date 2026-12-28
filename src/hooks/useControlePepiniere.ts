@@ -55,6 +55,8 @@ export function useControlePepiniere(ctx: ProductionCtx & { farmPlantings?: Plan
     if (!c && !b.base) return null
     const p: PlantingProduction = {
       id: b.id ?? 'brouillon', culture_id: b.culture_id, culture_name: c?.name ?? '', season_id: '',
+      // c ou b.base est présent (garde ci-dessus) : le type n'est jamais deviné
+      culture_type: (c?.type ?? b.base?.culture_type) as PlantingProduction['culture_type'],
       jours_cellule: c?.jours_cellule ?? 0, jours_champ: c?.jours_champ, jours_recolte: c?.jours_recolte,
       rendement: c?.rendement_plant, prix_tige: c?.prix_tige, espacement_cm: c?.espacement_cm,
       rangs_par_planche: c?.rangs_par_planche, graines_par_plant: c?.graines_par_plant, semis_direct: !!c?.semis_direct,

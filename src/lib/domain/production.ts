@@ -14,9 +14,9 @@
 //   L graines       = K × F
 //   N tiges         = J × I                (sur les plants plantés, sans les + 30 %)
 //   O tiges nettes  = N × 0,7              (pertes au champ, réglables)
-//   P tiges/semaine = O réparti sur les semaines de récolte
+//   P tiges/semaine = O réparti sur les semaines de vente (règle de type)
 //   R revenu        = O × prix/tige
-//   S CA/semaine    = R réparti sur les semaines de récolte
+//   S CA/semaine    = R réparti sur les semaines de vente (règle de type)
 //
 // Arrondis, choisis pour retomber sur le tableur :
 //  * les calculs enchaînent les valeurs EXACTES (K part de J non arrondi,
@@ -27,6 +27,11 @@
 //  * RÈGLE MARINE (validée le 22/11/2026, s'écarte du tableur) : semaines
 //    de récolte = jours de récolte / 7 arrondi AU SUPÉRIEUR, au moins 1
 //    (dahlia 75 j → 11 semaines ; le tableur prenait 10) ;
+//  * P et S suivent la règle UNIQUE de semaines-recolte.ts, la même que
+//    l'Analytique, le Calendrier, le Prévu/réel et la Disponibilité : RR
+//    sur toutes les semaines de récolte (le tableur), MP sur la première
+//    moitié, RU sur la première semaine. Une plantation a donc les mêmes
+//    « tiges par semaine » sur tous les écrans ;
 //  * P et S ne sont plus une moyenne arrondie (dont le total recalculé peut
 //    dépasser O) : O tiges nettes (arrondies) et R centimes sont RÉPARTIS en
 //    entiers sur les semaines (repartirEntier, plus forts restes), la somme
@@ -47,7 +52,8 @@ import {
   type Intervalle, type SemaineIso,
 } from './dates'
 import { eurosEnCentimes, repartirEntier } from './montants'
-import type { Centimes, DateISO, EurosNumeric, FarmProduction, PlantingProduction } from './types'
+import { nombreSemainesDeRecolte, nombreSemainesDeVente } from './semaines-recolte'
+import type { Centimes, CultureType, DateISO, EurosNumeric, FarmProduction, PlantingProduction } from './types'
 
 // ------------------------------------------------------------
 // Paramètres
@@ -89,7 +95,7 @@ export function tauxDeLaFerme(farm: FarmProduction | null | undefined): TauxPert
 // ------------------------------------------------------------
 
 export type ChampProduction =
-  | 'surface' | 'rangs' | 'espacement' | 'graines_par_motte' | 'rendement' | 'prix' | 'jours_recolte'
+  | 'surface' | 'rangs' | 'espacement' | 'graines_par_motte' | 'rendement' | 'prix' | 'jours_recolte' | 'type'
 
 export const LIBELLE_CHAMP: Record<ChampProduction, string> = {
   surface: 'surface (m²)',
@@ -99,6 +105,7 @@ export const LIBELLE_CHAMP: Record<ChampProduction, string> = {
   rendement: 'rendement par plant',
   prix: 'prix par tige',
   jours_recolte: 'jours de récolte',
+  type: 'type de culture (RR, MP, RU)',
 }
 
 export type Calcul =
@@ -121,7 +128,7 @@ export type Repartition =
 /** Semaines de récolte, règle Marine : arrondi au supérieur, au moins 1. */
 export function semainesDeRecolte(joursRecolte: number): number {
   if (!Number.isFinite(joursRecolte) || joursRecolte <= 0) throw new Error(`Jours de récolte invalides : ${joursRecolte}`)
-  return Math.max(1, Math.ceil(Math.round((joursRecolte / 7) * 1e6) / 1e6))
+  return nombreSemainesDeRecolte(joursRecolte)
 }
 
 /** Répartit un total entier sur n semaines égales ; somme exacte, jamais plus. */
@@ -189,6 +196,8 @@ export interface DonneesProduction {
   /** Euros par tige (numeric). */
   prix_tige: EurosNumeric | null | undefined
   jours_recolte: EurosNumeric | null | undefined
+  /** RR, MP ou RU : quelles semaines de récolte portent des tiges (semaines-recolte.ts). */
+  culture_type: CultureType | null | undefined
   /** Plant acheté : pas de graines à semer. */
   achat_plant?: boolean | null
 }
@@ -205,7 +214,9 @@ export interface Production {
   /** O : tiges nettes après pertes au champ. */
   tigesNettes: Calcul
   semainesRecolte: Calcul
-  /** P : tiges nettes (arrondies) réparties sur les semaines, somme = O. */
+  /** Semaines qui portent des tiges : toutes (RR), la 1re moitié (MP), la 1re (RU). */
+  semainesVente: Calcul
+  /** P : tiges nettes (arrondies) réparties sur les semaines de vente, somme = O. */
   tigesParSemaine: Repartition
   /** R */
   revenu: Montant
@@ -249,21 +260,25 @@ export function calculerProduction(d: DonneesProduction, taux: TauxPertes = TAUX
   const semainesRecolte: Calcul = W === null
     ? { etat: 'manquant', champs: ['jours_recolte'] }
     : { etat: 'ok', brut: semainesDeRecolte(W), valeur: semainesDeRecolte(W) }
-  // P = O réparti sur les semaines
-  const tigesParSemaine: Repartition = tigesNettes.etat === 'ok' && semainesRecolte.etat === 'ok'
-    ? repartirSurSemaines(tigesNettes.valeur, semainesRecolte.valeur)
-    : { etat: 'manquant', champs: fusion(tigesNettes, semainesRecolte) }
+  const typeOk = d.culture_type === 'RR' || d.culture_type === 'MP' || d.culture_type === 'RU'
+  const semainesVente: Calcul = semainesRecolte.etat !== 'ok' ? semainesRecolte
+    : !typeOk ? { etat: 'manquant', champs: ['type'] }
+    : { etat: 'ok', brut: nombreSemainesDeVente(d.culture_type, semainesRecolte.valeur), valeur: nombreSemainesDeVente(d.culture_type, semainesRecolte.valeur) }
+  // P = O réparti sur les semaines de vente
+  const tigesParSemaine: Repartition = tigesNettes.etat === 'ok' && semainesVente.etat === 'ok'
+    ? repartirSurSemaines(tigesNettes.valeur, semainesVente.valeur)
+    : { etat: 'manquant', champs: fusion(tigesNettes, semainesVente) }
   // R = O × prix, au centime
   const revenu: Montant = tigesNettes.etat === 'ok' && prix !== null
     ? { etat: 'ok', centimes: arrondiEntier(tigesNettes.brut * prix) }
     : { etat: 'manquant', champs: [...fusion(tigesNettes), ...manque(['prix', prix])] }
-  // S = R réparti sur les semaines, en centimes
-  const caParSemaine: Repartition = revenu.etat === 'ok' && semainesRecolte.etat === 'ok'
-    ? repartirSurSemaines(revenu.centimes, semainesRecolte.valeur)
-    : { etat: 'manquant', champs: fusion(revenu, semainesRecolte) }
+  // S = R réparti sur les mêmes semaines, en centimes
+  const caParSemaine: Repartition = revenu.etat === 'ok' && semainesVente.etat === 'ok'
+    ? repartirSurSemaines(revenu.centimes, semainesVente.valeur)
+    : { etat: 'manquant', champs: fusion(revenu, semainesVente) }
 
   return {
-    plants, plantsAvecPertes, graines, tiges, tigesNettes, semainesRecolte, tigesParSemaine, revenu, caParSemaine,
+    plants, plantsAvecPertes, graines, tiges, tigesNettes, semainesRecolte, semainesVente, tigesParSemaine, revenu, caParSemaine,
     manquants: fusion(plants, graines, tiges, revenu, semainesRecolte),
   }
 }

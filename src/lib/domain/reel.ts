@@ -15,10 +15,11 @@ import { ajouterJours, cleSemaine, dansIntervalle, ecartJours, joursEntre, lundi
 import { eurosEnCentimes, produitCentimes, repartirEntier } from './montants'
 import { montantLigne, totalVente, type VenteCalcul } from './ventes'
 import type {
-  Centimes, CultureType, DateISO, EurosNumeric, HarvestLite, Loss, LossReason, PlantingActual, PlantingFull,
+  Centimes, DateISO, EurosNumeric, HarvestLite, Loss, LossReason, PlantingActual, PlantingFull,
 } from './types'
 import { LOSS_REASONS } from './types'
 import { recoltesDansPeriode } from './cultures'
+import { nombreSemainesDeRecolte, semainesSelonType } from './semaines-recolte'
 
 export type PlantingReel = Pick<PlantingFull,
   'id' | 'culture_id' | 'culture_name' | 'culture_type' | 'garden_id' | 'garden_name'
@@ -53,16 +54,7 @@ export type LossLite = Pick<Loss, 'planting_id' | 'culture_id' | 'date' | 'tiges
 export function joursDeRecoltePrevus(p: Pick<PlantingReel, 'culture_type' | 'date_recolte' | 'date_fin'>): DateISO[] {
   const fin = p.date_fin < p.date_recolte ? p.date_recolte : p.date_fin
   const tous = joursEntre({ debut: p.date_recolte, fin })
-  return selonType(p.culture_type, tous)
-}
-
-function selonType(type: CultureType, jours: DateISO[]): DateISO[] {
-  switch (type) {
-    case 'RR': return jours
-    case 'RU': return [jours[0]]
-    case 'MP': return jours.slice(0, Math.ceil(jours.length / 2))
-    default: throw new Error(`Type de culture inconnu : ${String(type)}`)
-  }
+  return semainesSelonType(p.culture_type, tous)
 }
 
 export function tigesEstimees(p: Pick<PlantingReel, 'id' | 'tiges_estimees'>): number {
@@ -90,10 +82,10 @@ export interface PrevuSemaine {
  * exactement sur les tiges nettes et sur le revenu.
  */
 export function semainesDeRecoltePrevues(p: Pick<PlantingReel, 'culture_type' | 'date_recolte' | 'date_fin'>): DateISO[] {
-  const jours = Math.max(0, ecartJours(p.date_recolte, p.date_fin))
-  const n = Math.max(1, Math.ceil(jours / 7))
+  const n = nombreSemainesDeRecolte(Math.max(0, ecartJours(p.date_recolte, p.date_fin)))
   const premier = lundiDeSemaine(p.date_recolte)
-  return selonType(p.culture_type, Array.from({ length: n }, (_, i) => ajouterJours(premier, 7 * i)))
+  // Règle unique, partagée avec Quoi semer (semaines-recolte.ts)
+  return semainesSelonType(p.culture_type, Array.from({ length: n }, (_, i) => ajouterJours(premier, 7 * i)))
 }
 
 /** Poids des semaines de récolte (une part égale chacune), pour `repartirEntier`. */

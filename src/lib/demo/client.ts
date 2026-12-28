@@ -108,7 +108,7 @@ function calcPlanting(p: Row) {
   const pr = calculerProduction({
     surface_m2: p.surface_m2, rangs_par_planche: cat.rangs_par_planche, espacement_cm: cat.espacement_cm,
     graines_par_plant: cat.graines_par_plant, rendement: coalesce(p.rendement_override, cat.rendement_plant),
-    prix_tige: coalesce(p.prix_override, cat.prix_tige), jours_recolte: jRecolte, achat_plant: !!p.achat_plant,
+    prix_tige: coalesce(p.prix_override, cat.prix_tige), jours_recolte: jRecolte, culture_type: cat.type, achat_plant: !!p.achat_plant,
   }, tauxDeLaFerme(farm))
   const val = (c: Calcul) => (c.etat === 'ok' ? c.valeur : null)
   p.plants_count = val(pr.plants)

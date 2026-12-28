@@ -25,6 +25,7 @@ import { CapaciteCarte, ChargePepiniere } from './semis/ChargePepiniere'
 import { CalculLibre } from './semis/CalculLibre'
 import { ReglagesProduction } from './semis/ReglagesProduction'
 import { eurosRonds, nb } from './semis/format'
+import { Hypothese, REPARTITION_PREVU } from './reel/commun'
 
 type Onglet = 'plantations' | 'graines' | 'pepiniere' | 'calcul'
 
@@ -153,7 +154,12 @@ export default function QuoiSemer({ ctx }: { ctx: any }) {
       {onglet === 'plantations' && (lignes.length === 0 ? (
         <Card><EmptyState image={photos.semisGodets} title="Aucune plantation sur la période"
           description="Changez de période ou ajoutez des cultures depuis Jardins & planches." /></Card>
-      ) : <TableauProduction jardins={jardins} total={total} taux={prod.taux} />)}
+      ) : (
+        <>
+          <TableauProduction jardins={jardins} total={total} taux={prod.taux} />
+          <div className="mt-3"><Hypothese>{REPARTITION_PREVU}</Hypothese></div>
+        </>
+      ))}
 
       {onglet === 'graines' && (besoins.length === 0
         ? <Card><EmptyState image={photos.semisGodets} title="Rien à semer sur la période" /></Card>

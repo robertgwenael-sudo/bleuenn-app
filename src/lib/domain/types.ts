@@ -817,7 +817,7 @@ export interface FarmProduction {
 
 /** Plantation lue pour le calcul de production. `achat_plant` vient de 013 (absent avant). */
 export type PlantingProduction = Pick<PlantingFull,
-  | 'id' | 'culture_id' | 'culture_name' | 'season_id' | 'surface_m2' | 'date_semis'
+  | 'id' | 'culture_id' | 'culture_name' | 'culture_type' | 'season_id' | 'surface_m2' | 'date_semis'
   | 'jours_cellule' | 'jours_champ' | 'jours_recolte' | 'rendement' | 'prix_tige'
   | 'espacement_cm' | 'rangs_par_planche' | 'graines_par_plant' | 'semis_direct'
   | 'garden_id' | 'garden_name' | 'planche_id' | 'planche_name'

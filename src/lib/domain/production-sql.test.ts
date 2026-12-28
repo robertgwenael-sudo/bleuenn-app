@@ -89,7 +89,7 @@ describe.skipIf(!PG)('trigger 015 et domaine TS : mêmes chiffres', () => {
       for (const [nom, m2, f, g, h, i, prix, achat] of CAS) {
         const p = calculerProduction({
           surface_m2: m2, graines_par_plant: f, rangs_par_planche: g, espacement_cm: h, rendement: i, prix_tige: prix,
-          jours_recolte: 21, achat_plant: achat,
+          jours_recolte: 21, culture_type: 'RR', achat_plant: achat,
         }, taux)
         const ts = [
           entier(p.plants),
