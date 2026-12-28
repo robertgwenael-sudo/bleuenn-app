@@ -78,7 +78,7 @@ d'abord pour la saisie au champ.
                       données par domaine dans seeds/
     src/lib/mcp/      serveur MCP distant (/api/mcp, outils, auth OAuth Supabase, voir docs/mcp.md) :
                       client Supabase au jeton de l'utilisatrice, jamais service_role
-    supabase/migrations/  001 → 016 appliquées en production ; 017 (caisse) écrite et testée, NON appliquée
+    supabase/migrations/  001 → 017 appliquées en production
 
 ## Commandes
 
@@ -138,7 +138,7 @@ rejet définitif visible. Les appels Supabase ne sont jamais mis en cache.
   (round(TTC × taux / (1 + taux))), HT = TTC − TVA ; par défaut tout en « non travaillée »,
   une ligne « dont compositions » au taux « travaillée » ; une vente `sales` globale (client =
   lieu, « Fin de marché », sans lignes) créée dans la même transaction, jamais facturable ;
-  fond au départ = fond laissé à la dernière fin de marché du même lieu, sinon de la ferme
-  (une seule caisse ?) ; écart = comptées − (fond + ventes espèces) ; retrait = comptées − fond laissé.
+  une seule caisse pour tous les marchés (validé) : fond au départ = fond laissé à la dernière
+  fin de marché de la ferme, quel que soit le lieu ; écart = comptées − (fond + ventes espèces) ; retrait = comptées − fond laissé.
 - Rentabilité : frais généraux répartis au prorata surface × jours (ou CA) ; un seul
   taux horaire, vide = temps « non calculable » ; €/heure sur la marge hors temps.

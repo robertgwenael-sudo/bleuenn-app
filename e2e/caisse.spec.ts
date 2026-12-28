@@ -100,7 +100,7 @@ test('fin de marché : refus sans lieu ni encaissement, ventes en espèces dédu
   await expect(form.getByText('Lieu requis')).toBeVisible()
   await expect(form.getByText('Saisissez au moins un encaissement')).toBeVisible()
 
-  // Nouveau lieu : le fond vient de la dernière fin de marché, autre lieu signalé
+  // Une seule caisse : le fond vient de la dernière fin de marché, quel que soit le lieu
   await form.getByRole('combobox', { name: 'Lieu' }).fill('Marché de Merville')
   await expect(form.getByText('Laissé le samedi 14 novembre (Marché de Landerneau)')).toBeVisible()
   await form.getByRole('textbox', { name: 'Fond au départ' }).fill('50')

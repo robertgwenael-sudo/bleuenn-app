@@ -180,11 +180,11 @@ export interface FondReporte {
 }
 
 /**
- * Fond au départ proposé : le fond laissé à la fin de la dernière session
- * du même lieu, antérieure à la date (ou du même jour, saisie plus tôt).
- * À défaut, celui de la dernière session de la ferme, signalé comme venant
- * d'un autre lieu (une seule caisse pour tous les marchés, à confirmer).
- * Null s'il n'y a rien à reporter.
+ * Fond au départ proposé : une seule caisse pour tous les marchés (validé), donc
+ * le fond laissé à la fin de la dernière session de la ferme, quel que soit le
+ * lieu, antérieure à la date (ou du même jour, saisie plus tôt).
+ * Null s'il n'y a rien à reporter. `autreLieu` dit seulement que cette session
+ * était à un autre lieu (affiché pour information).
  */
 export function fondReporte(
   sessions: Pick<SessionCaisse, 'id' | 'date' | 'lieu' | 'fond_fin' | 'created_at'>[],
@@ -195,11 +195,10 @@ export function fondReporte(
   const avant = sessions
     .filter(s => s.id !== exclure && s.fond_fin !== null && s.date <= date)
     .sort((a, b) => b.date.localeCompare(a.date) || b.created_at.localeCompare(a.created_at))
-  const cle = cleLieu(lieu)
-  const meme = cle ? avant.find(s => cleLieu(s.lieu) === cle) : undefined
-  const s = meme ?? avant[0]
+  const s = avant[0]
   if (!s) return null
-  return { montant: eurosEnCentimes(s.fond_fin as EurosNumeric), date: s.date, lieu: s.lieu, autreLieu: !meme }
+  const cle = cleLieu(lieu)
+  return { montant: eurosEnCentimes(s.fond_fin as EurosNumeric), date: s.date, lieu: s.lieu, autreLieu: !cle || cleLieu(s.lieu) !== cle }
 }
 
 // ------------------------------------------------------------

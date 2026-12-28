@@ -97,7 +97,7 @@ describe('fond de caisse', () => {
     expect(sensEcart(20)).toBe('excedent')
   })
 
-  it('fond reporté : dernière session du même lieu, sinon de la ferme (signalé)', () => {
+  it('fond reporté : une seule caisse, dernière session de la ferme quel que soit le lieu', () => {
     const sessions = [
       { id: 'a', date: '2026-12-05', lieu: 'Marché de Merville', fond_fin: '40.00', created_at: '2026-12-05T17:00:00Z' },
       { id: 'b', date: '2026-12-12', lieu: 'marché de merville ', fond_fin: '50.00', created_at: '2026-12-12T17:00:00Z' },
@@ -105,10 +105,12 @@ describe('fond de caisse', () => {
       { id: 'd', date: '2026-12-16', lieu: 'Marché de Merville', fond_fin: null, created_at: '2026-12-16T17:00:00Z' },
       { id: 'e', date: '2026-12-26', lieu: 'Marché de Merville', fond_fin: '70.00', created_at: '2026-12-26T17:00:00Z' },
     ]
-    expect(fondReporte(sessions, 'Marché de Merville', '2026-12-19')).toEqual({ montant: 5000, date: '2026-12-12', lieu: 'marché de merville ', autreLieu: false })
+    expect(fondReporte(sessions, 'Marché de Merville', '2026-12-19')).toEqual({ montant: 3000, date: '2026-12-14', lieu: 'Marché de Locquirec', autreLieu: true })
+    expect(fondReporte(sessions, 'Marché de Locquirec', '2026-12-19')).toEqual({ montant: 3000, date: '2026-12-14', lieu: 'Marché de Locquirec', autreLieu: false })
     expect(fondReporte(sessions, 'Marché de Plouha', '2026-12-19')).toEqual({ montant: 3000, date: '2026-12-14', lieu: 'Marché de Locquirec', autreLieu: true })
     // En modification : la session elle-même est exclue
     expect(fondReporte(sessions, 'Marché de Merville', '2026-12-12', 'b')?.montant).toBe(4000)
+    expect(fondReporte(sessions, 'Marché de Plouha', '2026-12-27')?.montant).toBe(7000)
     expect(fondReporte(sessions, 'Marché de Merville', '2026-12-01')).toBeNull()
     expect(fondReporte([], '', '2026-12-01')).toBeNull()
   })
