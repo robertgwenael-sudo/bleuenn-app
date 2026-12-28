@@ -27,6 +27,7 @@ import {
   type Loss, type Order, type OrderStatus, type Sale,
 } from './types'
 import { montantLigne, tigesLigne, totalVente, totauxLignes, tigesVente } from './ventes'
+import { lireSession, type SessionComplete } from './caisse'
 
 // ------------------------------------------------------------
 // Tableau typé → CSV
@@ -272,6 +273,11 @@ export function exportVentesDetaillees(ventes: VenteExport[], clients: Pick<Clie
   for (const v of tri) {
     const client = nomClient(v, noms)
     const ref = reference(v.id)
+    if (v.lignes.length === 0 && v.tiges === 0) {
+      // Vente globale (fin de marché, 017) : ni unité ni quantité, le montant seul
+      lignes.push([v.date, ref, client, v.channel, texte(v.cultures_sold), null, null, null, null, totalVente(v)])
+      continue
+    }
     if (v.lignes.length === 0) {
       lignes.push([
         v.date, ref, client, v.channel, texte(v.cultures_sold), LIBELLES_UNITE.tige,
@@ -505,10 +511,72 @@ export function exportPlanDeCulture(plantations: PlantationExport[]): Tableau {
 }
 
 // ------------------------------------------------------------
+// 8. Journal de caisse (fins de marché, 017)
+// ------------------------------------------------------------
+const COLONNES_CAISSE_DEBUT: Colonne[] = [
+  { titre: 'Date', type: 'date' },
+  { titre: 'Lieu', type: 'texte' },
+  { titre: 'Canal', type: 'texte' },
+  { titre: 'Espèces (€)', type: 'montant' },
+  { titre: 'Wero (€)', type: 'montant' },
+  { titre: 'Chèque (€)', type: 'montant' },
+  { titre: 'Autre (€)', type: 'montant' },
+  { titre: 'Libellé autre', type: 'texte' },
+  { titre: 'Total TTC (€)', type: 'montant' },
+  { titre: 'Total HT (€)', type: 'montant' },
+]
+const COLONNES_CAISSE_FIN: Colonne[] = [
+  { titre: 'Total TVA (€)', type: 'montant' },
+  { titre: 'Fond de caisse au départ (€)', type: 'montant' },
+  { titre: 'Espèces comptées (€)', type: 'montant' },
+  { titre: 'Écart de caisse (€)', type: 'montant' },
+  { titre: 'Fond laissé (€)', type: 'montant' },
+  { titre: 'Retrait (€)', type: 'montant' },
+  { titre: 'Notes', type: 'texte' },
+]
+
+/** « 10 », « 5,5 » : taux en clair pour un titre de colonne. */
+function tauxTitre(pb: number): string {
+  return formatCentiemesCsv(pb)
+}
+
+/**
+ * Une ligne par fin de marché : encaissé TTC par moyen de paiement, HT, puis
+ * base HT et TVA de chaque taux rencontré sur la période (colonnes tirées des
+ * données, aucun taux écrit ici), fond de caisse, écart et retrait. Une
+ * cellule vide = non saisi (espèces non comptées), jamais 0 inventé.
+ * La somme de « Total TTC » égale l'encaissé des ventes « Fin de marché ».
+ */
+export function exportJournalDeCaisse(sessions: SessionComplete[]): Tableau {
+  const tri = [...sessions].sort(parDate(s => s.date, s => s.lieu, s => s.created_at, s => s.id))
+  const lues = tri.map(s => ({ s, l: lireSession(s) }))
+  const taux = Array.from(new Set(lues.flatMap(x => x.l.totaux.ventilation.map(v => v.taux_pb)))).sort((a, b) => a - b)
+  const colonnes: Colonne[] = [
+    ...COLONNES_CAISSE_DEBUT,
+    ...taux.flatMap(t => [
+      { titre: `HT ${tauxTitre(t)} % (€)`, type: 'montant' as const },
+      { titre: `TVA ${tauxTitre(t)} % (€)`, type: 'montant' as const },
+    ]),
+    ...COLONNES_CAISSE_FIN,
+  ]
+  const lignes: Cellule[][] = lues.map(({ s, l }) => {
+    const parTaux = new Map(l.totaux.ventilation.map(v => [v.taux_pb, v]))
+    return [
+      s.date, texte(s.lieu), s.channel,
+      l.parMode.especes, l.parMode.wero, l.parMode.cheque, l.parMode.autre, texte(l.libelleAutre),
+      l.total_ttc, l.totaux.total_ht,
+      ...taux.flatMap(t => { const v = parTaux.get(t); return v ? [v.base_ht, v.tva] : [null, null] }),
+      l.totaux.total_tva, l.fond_debut, l.especes_comptees, l.bilan.ecart, l.fond_fin, l.bilan.retrait, texte(s.notes),
+    ]
+  })
+  return { colonnes, lignes }
+}
+
+// ------------------------------------------------------------
 // Catalogue des exports
 // ------------------------------------------------------------
 export type CleExport =
-  | 'ventes-detaillees' | 'ventes-mois-canal' | 'recoltes' | 'pertes' | 'commandes' | 'clients' | 'plan-de-culture'
+  | 'ventes-detaillees' | 'ventes-mois-canal' | 'journal-de-caisse' | 'recoltes' | 'pertes' | 'commandes' | 'clients' | 'plan-de-culture'
 
 export interface DonneesExport {
   ventes: VenteExport[]
@@ -521,11 +589,14 @@ export interface DonneesExport {
   /** Toutes les plantations connues, pour nommer celles des récoltes et pertes. */
   plantations: PlantationExport[]
   cultures: { id: string; name: string }[]
+  /** Fins de marché de la période (017), avec encaissements et ventilation. Absent : export vide. */
+  caisse?: SessionComplete[]
 }
 
 export const EXPORTS: { cle: CleExport; construire: (d: DonneesExport) => Tableau }[] = [
   { cle: 'ventes-detaillees', construire: d => exportVentesDetaillees(d.ventes, d.clients) },
   { cle: 'ventes-mois-canal', construire: d => exportVentesParMoisEtCanal(d.ventes) },
+  { cle: 'journal-de-caisse', construire: d => exportJournalDeCaisse(d.caisse ?? []) },
   { cle: 'recoltes', construire: d => exportRecoltes(d.recoltes, d.plantations) },
   { cle: 'pertes', construire: d => exportPertes(d.pertes, d.plantations, d.cultures) },
   { cle: 'commandes', construire: d => exportCommandes(d.commandes, d.clients) },
