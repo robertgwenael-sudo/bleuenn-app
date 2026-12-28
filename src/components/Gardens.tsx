@@ -317,6 +317,20 @@ export default function Gardens({ ctx }: { ctx: any }) {
     if (ok) { await ctx.deletePlanche(pl.id); toast.success(`${pl.name} supprimée`) }
   }
 
+  /** Glisser-déposer sur la frise : décale la date de semis (toutes les dates suivent). */
+  const decaler = async (p: PlantingFull, jours: number) => {
+    const nouveauSemis = ajouterJours(p.date_semis, jours)
+    const ok = await confirm({
+      title: `Décaler ${p.culture_name} de ${jours > 0 ? '+' : ''}${jours} jour${Math.abs(jours) > 1 ? 's' : ''} ?`,
+      description: `Semis : ${formatJourMois(p.date_semis, anneeCourante)} → ${formatJourMois(nouveauSemis, anneeCourante)}. `
+        + (p.date_plantation ? `Plantation : ${formatJourMois(p.date_plantation, anneeCourante)} → ${formatJourMois(ajouterJours(p.date_plantation, jours), anneeCourante)}. ` : '')
+        + 'Récolte et fin suivent. La saison de la plantation ne change pas.',
+      confirmLabel: 'Décaler',
+    })
+    if (!ok) return
+    if (await ctx.updatePlanting(p.id, { date_semis: nouveauSemis })) toast.success(`${p.culture_name} décalé de ${jours > 0 ? '+' : ''}${jours} j`)
+  }
+
   const close = () => setModal(null)
   const selectedPlanche = gardens.flatMap(g => (g.planches || []).map((p: any) => ({ ...p, gardenName: g.name }))).find((p: any) => p.id === selectedPlancheId)
   const selectedGarden = gardens.find(g => g.id === selectedGardenId)
@@ -466,7 +480,7 @@ export default function Gardens({ ctx }: { ctx: any }) {
                         <p className={cn('mt-1 text-xs', phrase === 'Libre' ? 'font-medium text-primary' : 'text-fg-muted')}>{phrase}</p>
                         <AlerteConflits conflits={conflits} today={today} />
                         <OccupationFrise plantings={friseVisibles} planche={pl} fenetre={fenetre} today={today} ancienneAvant={fenetreBase.debut}
-                          activeSeasonId={activeSeasonId} conflits={conflits} onSelect={editer} />
+                          activeSeasonId={activeSeasonId} conflits={conflits} onSelect={editer} onDecaler={decaler} />
                         {masquees > 0 && sorted.length === 0 && (
                           <p className="mt-2 text-xs text-fg-subtle">{masquees} plantation{masquees > 1 ? 's' : ''} terminée{masquees > 1 ? 's' : ''} sur les 12 derniers mois (voir « Aussi l’an dernier »).</p>
                         )}

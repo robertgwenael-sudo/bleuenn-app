@@ -35,3 +35,19 @@ test('disponibilité par semaine : une ligne par planche, m² libres par semaine
   await ind.getByRole('radio', { name: '% occupé' }).click()
   await expect(page.getByText(/^% occupé par planche/)).toBeVisible()
 })
+
+test('glisser une barre de la frise décale la plantation après confirmation', async ({ page }) => {
+  await connexion(page, 'jardins')
+  const barre = page.getByRole('group', { name: /^Occupation de / }).first().getByRole('button').first()
+  await expect(barre).toBeVisible()
+  const box = (await barre.boundingBox())!
+  await page.mouse.move(box.x + 10, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 50, box.y + box.height / 2, { steps: 5 })
+  await expect(page.getByRole('status').filter({ hasText: /j · plantation/ })).toBeVisible()
+  await page.mouse.up()
+  const dlg = page.getByRole('dialog')
+  await expect(dlg).toContainText(/^Décaler .* de \+\d+ jours? \?/)
+  await dlg.getByRole('button', { name: 'Décaler' }).click()
+  await expect(page.getByText(/décalé de \+\d+ j/)).toBeVisible()
+})

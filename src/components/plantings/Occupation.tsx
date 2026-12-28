@@ -6,9 +6,10 @@
 // fait que le dessiner : frise sur une fenêtre de dates, alerte de conflit
 // et avertissement à la saisie d'une plantation.
 // ============================================================
+import { useRef, useState } from 'react'
 import { AlertTriangle, CalendarClock } from 'lucide-react'
 import {
-  conflitsOccupation, dureeJours, ecartJours, estSansFin, formatJourMois, intersection,
+  ajouterJours, conflitsOccupation, dureeJours, ecartJours, estSansFin, formatJourMois, intersection,
   libelleSaison, moisEntre, periodeOccupation,
   type ConflitOccupation, type Intervalle, type PlantingOccupation,
 } from '@/lib/domain'
@@ -71,7 +72,7 @@ function rangerEnCouloirs(ps: PlantingFull[], fenetre: Intervalle, activeSeasonI
   return { barres, couloirs: Math.max(1, finCouloir.length) }
 }
 
-export function OccupationFrise({ plantings, planche, fenetre, today, ancienneAvant, activeSeasonId, onSelect, conflits }: {
+export function OccupationFrise({ plantings, planche, fenetre, today, ancienneAvant, activeSeasonId, onSelect, onDecaler, conflits }: {
   plantings: PlantingFull[]
   planche: { name: string; surface_m2: number }
   fenetre: Intervalle
@@ -80,8 +81,13 @@ export function OccupationFrise({ plantings, planche, fenetre, today, ancienneAv
   ancienneAvant?: string
   activeSeasonId?: string
   onSelect?: (p: PlantingFull) => void
+  /** Glisser-déposer d'une barre (ou Alt + flèches) : décaler la plantation de `jours`. */
+  onDecaler?: (p: PlantingFull, jours: number) => void
   conflits?: ConflitOccupation[]
 }) {
+  const zone = useRef<HTMLDivElement>(null)
+  const [glisse, setGlisse] = useState<{ id: string; x0: number; largeur: number; dx: number } | null>(null)
+  const aGlisse = useRef(false)
   const total = dureeJours(fenetre)
   const x = (d: string) => (ecartJours(fenetre.debut, d) / total) * 100
   const w = (i: Intervalle) => (dureeJours(i) / total) * 100
@@ -107,7 +113,7 @@ export function OccupationFrise({ plantings, planche, fenetre, today, ancienneAv
           )
         })}
       </div>
-      <div className="relative overflow-hidden rounded-md bg-surface-2 ring-1 ring-inset ring-border"
+      <div ref={zone} className="relative overflow-hidden rounded-md bg-surface-2 ring-1 ring-inset ring-border"
         style={{ height: couloirs * (H + GAP) + GAP + (conflits?.length ? 6 : 0) }}>
         {/* Séparations de mois */}
         {mois.slice(1).map(m => (
@@ -132,10 +138,32 @@ export function OccupationFrise({ plantings, planche, fenetre, today, ancienneAv
           const h = b.ancienne ? 12 : H
           const coupeAvant = per.debut < fenetre.debut
           const coupeApres = per.fin > fenetre.fin
-          const Comp: any = onSelect ? 'button' : 'span'
+          const Comp: any = onSelect || onDecaler ? 'button' : 'span'
+          const deplacable = !!onDecaler && !b.ancienne
+          const enCours = glisse?.id === b.p.id ? glisse : null
+          const jours = enCours ? Math.round((enCours.dx / enCours.largeur) * total) : 0
           return (
-            <Comp key={b.p.id} type={onSelect ? 'button' : undefined} onClick={onSelect ? () => onSelect(b.p) : undefined}
-              title={titre} aria-label={titre}
+            <Comp key={b.p.id} type={Comp === 'button' ? 'button' : undefined}
+              onClick={onSelect ? () => { if (aGlisse.current) { aGlisse.current = false; return } onSelect(b.p) } : undefined}
+              onPointerDown={deplacable ? (e: React.PointerEvent<HTMLElement>) => {
+                if (e.button !== 0) return
+                const largeur = zone.current?.getBoundingClientRect().width || 1
+                e.currentTarget.setPointerCapture(e.pointerId)
+                setGlisse({ id: b.p.id, x0: e.clientX, largeur, dx: 0 })
+              } : undefined}
+              onPointerMove={deplacable ? (e: React.PointerEvent<HTMLElement>) => {
+                setGlisse(g => g && g.id === b.p.id ? { ...g, dx: e.clientX - g.x0 } : g)
+              } : undefined}
+              onPointerUp={deplacable ? () => {
+                if (enCours && jours !== 0) { aGlisse.current = true; onDecaler!(b.p, jours) }
+                setGlisse(null)
+              } : undefined}
+              onPointerCancel={deplacable ? () => setGlisse(null) : undefined}
+              onKeyDown={deplacable ? (e: React.KeyboardEvent) => {
+                if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return
+                e.preventDefault(); onDecaler!(b.p, e.key === 'ArrowLeft' ? -7 : 7)
+              } : undefined}
+              title={deplacable ? `${titre}. Glisser pour décaler (ou Alt + flèches : une semaine).` : titre} aria-label={titre}
               className={cn(
                 'absolute flex items-center gap-1 overflow-hidden whitespace-nowrap px-1.5 text-left text-[0.68rem] font-medium leading-none transition',
                 coupeAvant ? 'rounded-l-none' : 'rounded-l-[4px]', coupeApres ? 'rounded-r-none' : 'rounded-r-[4px]',
@@ -145,8 +173,11 @@ export function OccupationFrise({ plantings, planche, fenetre, today, ancienneAv
                     ? 'bg-violet-soft text-violet ring-1 ring-inset ring-violet/50'
                     : 'bg-primary text-primary-fg',
                 onSelect && 'hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                deplacable && 'cursor-grab touch-none',
+                enCours && 'z-10 cursor-grabbing opacity-90 shadow-lg ring-2 ring-accent',
               )}
-              style={{ left: `${x(b.i.debut)}%`, width: `${w(b.i)}%`, top: GAP + b.lane * (H + GAP) + (H - h) / 2, height: h }}>
+              style={{ left: `${x(b.i.debut)}%`, width: `${w(b.i)}%`, top: GAP + b.lane * (H + GAP) + (H - h) / 2, height: h,
+                transform: enCours ? `translateX(${enCours.dx}px)` : undefined }}>
               {w(b.i) >= 5 && <>
                 <span className="truncate">{b.p.culture_name}</span>
                 {b.autre && !b.ancienne && saison && <span className="hidden shrink-0 rounded-sm bg-surface/70 px-1 py-px text-[0.6rem] font-semibold sm:inline">{saison}</span>}
@@ -155,6 +186,17 @@ export function OccupationFrise({ plantings, planche, fenetre, today, ancienneAv
             </Comp>
           )
         })}
+        {/* Pendant le glissement : décalage et nouvelle date de plantation */}
+        {glisse && (() => {
+          const p = plantings.find(q => q.id === glisse.id)
+          const j = Math.round((glisse.dx / glisse.largeur) * total)
+          if (!p || !p.date_plantation) return null
+          return (
+            <span role="status" className="pointer-events-none absolute right-1 top-1 z-20 rounded bg-fg px-1.5 py-0.5 text-[0.65rem] font-medium text-surface shadow">
+              {p.culture_name} : {j > 0 ? '+' : ''}{j} j · plantation {formatJourMois(ajouterJours(p.date_plantation, j), anneeRef)}
+            </span>
+          )
+        })()}
         {/* Aujourd'hui */}
         {today >= fenetre.debut && today <= fenetre.fin && (
           <span className="pointer-events-none absolute inset-y-0 w-0.5 bg-accent" style={{ left: `${x(today)}%` }} title="Aujourd’hui" aria-hidden />
