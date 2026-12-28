@@ -8,15 +8,15 @@ test('mobile : barre du bas', async ({ page }) => {
   const barre = page.getByRole('navigation', { name: 'Navigation rapide' })
   await expect(barre).toBeVisible()
   await expect(page.getByRole('navigation', { name: 'Navigation principale' })).toBeHidden()
-  for (const nom of ['Accueil', 'Quoi semer', 'Ventes', 'Calendrier']) {
+  for (const nom of ['Accueil', 'Quoi semer', 'Caisse', 'Calendrier']) {
     await expect(barre.getByRole('link', { name: nom })).toBeVisible()
   }
   // Récoltes : hors barre basse et hors menus
   await expect(barre.getByRole('link', { name: 'Récoltes' })).toHaveCount(0)
 
-  await barre.getByRole('link', { name: 'Ventes' }).tap()
-  await expect(titre(page)).toHaveText('Ventes')
-  await expect(barre.getByRole('link', { name: 'Ventes' })).toHaveAttribute('aria-current', 'page')
+  await barre.getByRole('link', { name: 'Caisse' }).tap()
+  await expect(titre(page)).toHaveText('Fin de marché')
+  await expect(barre.getByRole('link', { name: 'Caisse' })).toHaveAttribute('aria-current', 'page')
 
   // « Plus » ouvre le tiroir avec le reste des sections.
   await barre.getByRole('button', { name: 'Plus' }).tap()

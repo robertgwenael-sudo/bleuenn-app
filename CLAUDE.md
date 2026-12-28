@@ -58,7 +58,9 @@ d'abord pour la saisie au champ.
      une comparaison directe (`user_id = auth.uid()`, `created_by = auth.uid()`).
 5. **Écritures multi-tables atomiques** : vente ou commande avec lignes, livraison,
    suppression de vente passent par les fonctions SQL de la migration 007 ; livraison
-   avec facture par `livrer_et_facturer` (014).
+   avec facture par `livrer_et_facturer` (014) ; fin de marché (session de caisse,
+   encaissements, ventilation TVA et vente) par `enregistrer_fin_de_marche` /
+   `supprimer_fin_de_marche` (017).
 6. **Migrations testées avant application** : rejouer la migration et des
    scénarios (owner, membre, compte étranger, anonyme) dans une transaction
    terminée par `raise exception` puis `rollback`, et n'appliquer qu'ensuite.
@@ -76,7 +78,7 @@ d'abord pour la saisie au champ.
                       données par domaine dans seeds/
     src/lib/mcp/      serveur MCP distant (/api/mcp, outils, auth OAuth Supabase, voir docs/mcp.md) :
                       client Supabase au jeton de l'utilisatrice, jamais service_role
-    supabase/migrations/  001 → 016 appliquées en production
+    supabase/migrations/  001 → 017 appliquées en production
 
 ## Commandes
 
@@ -131,5 +133,12 @@ rejet définitif visible. Les appels Supabase ne sont jamais mis en cache.
 - Gestion : vente sans facture = encaissée le jour même pour son TTC (`sales.total_ttc`, aussi
   utilisé par le rapprochement bancaire) ; CA présenté HT, TVA collectée à part ; dépense
   datée à sa date. `sales.total` reste le HT ; `total_tva` / `total_ttc` à NULL = non calculable.
+- Fin de marché (017, écran « Fin de marché », onglet « Caisse » sur mobile) : encaissé saisi
+  TTC par moyen (espèces, Wero, chèque, autre) ; le TTC est la vérité, TVA déduite par taux
+  (round(TTC × taux / (1 + taux))), HT = TTC − TVA ; par défaut tout en « non travaillée »,
+  une ligne « dont compositions » au taux « travaillée » ; une vente `sales` globale (client =
+  lieu, « Fin de marché », sans lignes) créée dans la même transaction, jamais facturable ;
+  une seule caisse pour tous les marchés (validé) : fond au départ = fond laissé à la dernière
+  fin de marché de la ferme, quel que soit le lieu ; écart = comptées − (fond + ventes espèces) ; retrait = comptées − fond laissé.
 - Rentabilité : frais généraux répartis au prorata surface × jours (ou CA) ; un seul
   taux horaire, vide = temps « non calculable » ; €/heure sur la marge hors temps.

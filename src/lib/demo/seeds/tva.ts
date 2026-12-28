@@ -1,5 +1,6 @@
 import { type DemoDb } from '../data'
 import { centimesEnEuros, totauxVente } from '../../domain'
+import { totauxVenteCaisseDemo } from './caisse'
 
 // ============================================================
 // TVA en mode démo (migration 014) : taux de la ferme, catégorie des
@@ -41,6 +42,7 @@ export function venteSetTotauxDemo(db: Db, v: Row, creation: boolean): void {
     v.vat_rate_id = r?.id ?? null
     v.taux_tva_pb = r?.taux_pb ?? null
   }
+  if (totauxVenteCaisseDemo(db, v)) return  // 017 : vente d'une fin de marché, TTC saisi = vérité
   const lignes = (db.sale_lines ?? []).filter(l => l.sale_id === v.id)
   const t = totauxVente(v as any, lignes as any)
   v.total_ht = centimesEnEuros(t.total_ht)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  BOM, celluleCsv, echapperChamp, EXPORTS, exportClients, exportCommandes, exportPertes, exportPlanDeCulture,
+  BOM, celluleCsv, echapperChamp, EXPORTS, exportClients, exportJournalDeCaisse, exportCommandes, exportPertes, exportPlanDeCulture,
   exportRecoltes, exportVentesDetaillees, exportVentesParMoisEtCanal, formatCentiemesCsv, formatDateCsv,
   formatMontantCsv, formaterCellule, genererCsv, libelleLigne, neutraliserFormule, nomFichierExport, sommeColonne,
   tableauFormate, type DonneesExport, type PlantationExport, type Tableau, type VenteExport,
@@ -207,6 +207,59 @@ describe('catalogue', () => {
       expect(csv.startsWith(BOM)).toBe(true)
       expect(csv.split('\r\n')).toHaveLength(2)
     }
-    expect(new Set(EXPORTS.map(e => e.cle)).size).toBe(7)
+    expect(new Set(EXPORTS.map(e => e.cle)).size).toBe(8)
+  })
+})
+
+describe('journal de caisse (017)', () => {
+  const enc = (session_id: string, mode: 'especes' | 'wero' | 'cheque' | 'autre', montant: string, libelle: string | null = null) =>
+    ({ id: `${session_id}-${mode}`, session_id, farm_id: 'f', mode, libelle, montant })
+  const base = {
+    farm_id: 'f', season_id: 'se', channel: 'Marché' as const, created_by: null, updated_at: '2026-12-19T17:00:00Z', retrait: null,
+  }
+  const sessions = [
+    {
+      ...base, id: 's1', sale_id: 'v1', date: '2026-12-19', lieu: 'Marché de Merville', fond_debut: '50.00', especes_comptees: '228.50',
+      fond_fin: '50.00', notes: '=SOMME(A1)', created_at: '2026-12-19T17:00:00Z',
+      encaissements: [enc('s1', 'especes', '180.00'), enc('s1', 'wero', '150.04'), enc('s1', 'cheque', '60.00'), enc('s1', 'autre', '40.00', 'Bon cadeau')],
+      tva: [
+        { id: 't1', session_id: 's1', farm_id: 'f', vat_rate_id: 'nt', libelle_tva: 'Fleur non travaillée', taux_tva_pb: 1000, montant_ttc: '360.04' },
+        { id: 't2', session_id: 's1', farm_id: 'f', vat_rate_id: 'tr', libelle_tva: 'Fleur travaillée', taux_tva_pb: 2000, montant_ttc: '70.00' },
+      ],
+    },
+    {
+      ...base, id: 's2', sale_id: 'v2', date: '2026-12-12', lieu: 'Marché de Locquirec', fond_debut: '0', especes_comptees: null,
+      fond_fin: null, notes: null, created_at: '2026-12-12T17:00:00Z',
+      encaissements: [enc('s2', 'wero', '55.50')],
+      tva: [{ id: 't3', session_id: 's2', farm_id: 'f', vat_rate_id: 'nt', libelle_tva: 'Fleur non travaillée', taux_tva_pb: 1000, montant_ttc: '55.50' }],
+    },
+  ]
+
+  it('une ligne par fin de marché, colonnes de TVA tirées des taux rencontrés', () => {
+    const t = exportJournalDeCaisse(sessions)
+    expect(t.colonnes.map(c => c.titre)).toEqual([
+      'Date', 'Lieu', 'Canal', 'Espèces (€)', 'Wero (€)', 'Chèque (€)', 'Autre (€)', 'Libellé autre', 'Total TTC (€)', 'Total HT (€)',
+      'HT 10 % (€)', 'TVA 10 % (€)', 'HT 20 % (€)', 'TVA 20 % (€)',
+      'Total TVA (€)', 'Fond de caisse au départ (€)', 'Espèces comptées (€)', 'Écart de caisse (€)', 'Fond laissé (€)', 'Retrait (€)', 'Notes',
+    ])
+    expect(tableauFormate(t)).toEqual([
+      ['12/12/2026', 'Marché de Locquirec', 'Marché', '0,00', '55,50', '0,00', '0,00', '', '55,50', '50,45', '50,45', '5,05', '', '',
+        '5,05', '0,00', '', '', '', '', ''],
+      ['19/12/2026', 'Marché de Merville', 'Marché', '180,00', '150,04', '60,00', '40,00', 'Bon cadeau', '430,04', '385,64',
+        '327,31', '32,73', '58,33', '11,67', '44,40', '50,00', '228,50', '-1,50', '50,00', '178,50', '=SOMME(A1)'],
+    ])
+    expect(sommeColonne(t, 'Total TTC (€)')).toBe(43004 + 5550)
+    // Injection CSV neutralisée
+    expect(genererCsv(t)).toContain(";'=SOMME(A1)\r\n")
+  })
+
+  it('période sans fin de marché : en-tête de base seulement', () => {
+    expect(exportJournalDeCaisse([]).colonnes).toHaveLength(17)
+  })
+
+  it('une vente globale sans tiges apparaît sans unité ni quantité dans les ventes détaillées', () => {
+    const t = exportVentesDetaillees([{ id: 'v1', date: '2026-12-19', channel: 'Marché', client: 'Marché de Merville', cultures_sold: 'Fin de marché',
+      total: '385.64', tiges: 0, prix_unitaire: 0, lignes: [] }], [])
+    expect(tableauFormate(t)[0]).toEqual(['19/12/2026', 'V1', 'Marché de Merville', 'Marché', 'Fin de marché', '', '', '', '', '385,64'])
   })
 })

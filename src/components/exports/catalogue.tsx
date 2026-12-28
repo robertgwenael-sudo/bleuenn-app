@@ -1,5 +1,5 @@
 // Présentation des exports à l'écran : titre, description, icône.
-import { CalendarRange, ClipboardList, Contact, Flower2, ListOrdered, Sprout, TrendingDown } from 'lucide-react'
+import { CalendarRange, ClipboardList, Contact, Flower2, ListOrdered, Sprout, TrendingDown, Wallet } from 'lucide-react'
 import type { CleExport } from '@/lib/domain/exports'
 
 export interface FicheExport {
@@ -22,6 +22,11 @@ export const FICHES: Record<CleExport, FicheExport> = {
     titre: 'Ventes par mois et par canal',
     description: 'Synthèse mensuelle : nombre de ventes, tiges et chiffre d’affaires par canal (marché, fleuriste, abonnements…).',
     icone: <CalendarRange className={ic} />, unite: ['ligne', 'lignes'],
+  },
+  'journal-de-caisse': {
+    titre: 'Journal de caisse',
+    description: 'Une ligne par fin de marché : lieu, encaissé par moyen de paiement (espèces, Wero, chèque, autre), total TTC, HT et TVA par taux, fond de caisse, espèces comptées, écart et retrait.',
+    icone: <Wallet className={ic} />, unite: ['fin de marché', 'fins de marché'],
   },
   recoltes: {
     titre: 'Récoltes',
