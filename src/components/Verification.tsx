@@ -14,6 +14,7 @@ import { getWeekNumber, formatDateShort } from '@/lib/types'
 import type { PlantingFull, Garden } from '@/lib/types'
 import { ligneVerification, totaliser, type LigneVerification, type TotauxProduction } from '@/lib/domain/production'
 import { eurosEnCentimes, formatEuros } from '@/lib/domain/montants'
+import { surfacesJardin } from '@/lib/domain/surfaces'
 import { useProduction } from '@/hooks/useProduction'
 import { Button, Card, Dialog, EmptyState, PageHeader, TypeBadge, cn, useConfirm } from '@/components/ui'
 import { AddPlantingForm, EditPlantingForm } from '@/components/plantings/PlantingForms'
@@ -123,7 +124,7 @@ export default function Verification({ ctx }: { ctx: any }) {
   return (
     <div>
       <PageHeader title="Tableau de vérification"
-        description={`Vue complète de la production : ${totalPlantings} cultures réparties sur ${gardens.length} jardins`}
+        description={`Plantations rattachées à la saison ${ctx.activeSeason?.name ?? ''} : ${totalPlantings} cultures réparties sur ${gardens.length} jardins`}
         image={photos.champCoucherSoleil} />
 
       {sansRecolte.length > 0 && (
@@ -219,7 +220,7 @@ export default function Verification({ ctx }: { ctx: any }) {
                         <span className="font-serif text-sm font-semibold text-fg">{gg.garden.name}</span>
                       </td>
                       <td colSpan={27} className="border-y border-border bg-primary-soft px-3 py-2 text-xs text-fg-muted">
-                        {gg.garden.surface_m2} m² · {lignesJardin.length} cultures · {gg.planches.length} planches · Revenu estimé : <strong className="num text-fg" data-testid="verification-revenu-jardin">{eurosRonds(tJardin.revenuCentimes)}</strong>
+                        {nb(surfacesJardin(gg.garden).planches_m2)} m² de planches · {lignesJardin.length} cultures · {gg.planches.length} planches · Revenu estimé : <strong className="num text-fg" data-testid="verification-revenu-jardin">{eurosRonds(tJardin.revenuCentimes)}</strong>
                         {tJardin.incompletes > 0 && <span className="ml-2 font-medium text-warning">{tJardin.incompletes} ligne{tJardin.incompletes > 1 ? 's' : ''} incomplète{tJardin.incompletes > 1 ? 's' : ''}</span>}
                       </td>
                     </tr>

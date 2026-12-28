@@ -14,7 +14,7 @@ import {
 } from '@/components/plantings/Occupation'
 import {
   ajouterJours, ajouterMois, premiereRecolte, chevauche, cycleDe, delaiAConfirmer, estDateValide, floraisonARenseigner, estSansFin, fenetreMensuelle, formatJourMois, formatMois,
-  phraseOccupation, segmentsOccupation, surfaceOccupeeLe, type Intervalle,
+  phraseOccupation, segmentsOccupation, surfaceOccupeeLe, surfacesFerme, surfacesJardin, type Intervalle,
 } from '@/lib/domain'
 import { CycleBadge } from '@/components/plantings/Cycle'
 import { GrilleDisponibilite } from '@/components/plantings/GrilleDisponibilite'
@@ -281,7 +281,9 @@ export default function Gardens({ ctx }: { ctx: any }) {
   /** Terminée avant la période affichée ; une vivace en place ne l'est jamais. */
   const ancienne = (p: PlantingFull) => { const per = periodeSure(p); return !!per && per.fin < fenetreBase.debut }
   const anneeRef = Number(today.slice(0, 4))
-  const totalM2 = gardens.reduce((s, g) => s + g.surface_m2, 0)
+  // Surface cultivable = somme des planches ; la surface déclarée des jardins n'est qu'en regard
+  const surfaces = surfacesFerme(gardens)
+  const m2 = (v: number) => v.toLocaleString('fr-FR', { maximumFractionDigits: 2 })
 
   const getPlanchePlantings = (plancheId: string) =>
     farmPlantings.filter(p => p.planche_id === plancheId)
@@ -323,7 +325,7 @@ export default function Gardens({ ctx }: { ctx: any }) {
     <div>
       <PageHeader
         title="Jardins & planches"
-        description={`${gardens.length} jardin${gardens.length > 1 ? 's' : ''}, ${totalM2} m² · occupation lue par dates, toutes saisons confondues`}
+        description={`${gardens.length} jardin${gardens.length > 1 ? 's' : ''}, ${m2(surfaces.planches_m2)} m² de planches${surfaces.jardins_m2 !== surfaces.planches_m2 ? ` (sur ${m2(surfaces.jardins_m2)} m² de jardins déclarés)` : ''} · occupation lue par dates, toutes saisons confondues`}
         image={photos.champCoucherSoleil}
         actions={<Button onClick={() => setModal('garden')}><Plus className="h-4 w-4" />Nouveau jardin</Button>}
       />
@@ -373,7 +375,7 @@ export default function Gardens({ ctx }: { ctx: any }) {
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
           {gardens.map(g => {
             const planches = g.planches || []
-            const usedM2 = planches.reduce((s: number, p: any) => s + p.surface_m2, 0)
+            const usedM2 = surfacesJardin(g).planches_m2
             return (
               <Card key={g.id} className="flex flex-col overflow-hidden">
                 <div className="border-b border-border p-4 sm:p-5">
@@ -382,7 +384,7 @@ export default function Gardens({ ctx }: { ctx: any }) {
                       <h2 className="font-serif text-xl">
                         <EditableName value={g.name} label="le jardin" onSave={v => ctx.updateGarden(g.id, { name: v })} />
                       </h2>
-                      <p className="mt-0.5 text-sm text-fg-muted">{g.surface_m2} m²{g.description ? `, ${g.description}` : ''}</p>
+                      <p className="mt-0.5 text-sm text-fg-muted">{m2(usedM2)} m² de planches · {m2(Number(g.surface_m2))} m² déclarés{g.description ? `, ${g.description}` : ''}</p>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
                       <Button variant="ghost" size="icon-sm" onClick={() => setEditJardin(g)} aria-label={`Modifier ${g.name} (nom, surface)`}>
@@ -395,7 +397,7 @@ export default function Gardens({ ctx }: { ctx: any }) {
                   </div>
                   <div className="mt-3 flex items-center gap-3">
                     <UsageBar pct={g.surface_m2 > 0 ? usedM2 / g.surface_m2 * 100 : 0} className="flex-1" />
-                    <span className="num shrink-0 text-xs text-fg-muted">Planches : {usedM2} / {g.surface_m2} m²</span>
+                    <span className="num shrink-0 text-xs text-fg-muted">Planches : {m2(usedM2)} / {m2(Number(g.surface_m2))} m²</span>
                   </div>
                 </div>
 
