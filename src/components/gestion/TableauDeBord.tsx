@@ -33,8 +33,8 @@ export function TableauDeBord({ d, versBanque, versJustificatifs, versComptes }:
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-        <Stat label="Encaissé sur 12 mois" value={formatEuros(d.total.encaisse)} icon={<ArrowDownLeft />} sub="factures payées, ventes sans facture, aides" />
-        <Stat label="Dépensé sur 12 mois" value={formatEuros(d.total.depense)} icon={<ArrowUpRight />} sub="dépenses saisies" />
+        <Stat label="Encaissé, 12 derniers mois" value={formatEuros(d.total.encaisse)} icon={<ArrowDownLeft />} sub="factures payées, ventes sans facture, aides" />
+        <Stat label="Dépensé, 12 derniers mois" value={formatEuros(d.total.depense)} icon={<ArrowUpRight />} sub="dépenses saisies" />
         <Stat label="Résultat de trésorerie" value={<Signe c={d.total.resultat} />} icon={<Scale />} sub="encaissé − dépensé" />
         <Stat label="À encaisser" value={formatEuros(ae.total)} icon={<Wallet />}
           sub={ae.nb ? `${ae.nb} facture${ae.nb > 1 ? 's' : ''} non soldée${ae.nb > 1 ? 's' : ''}` : 'aucune facture en attente'}

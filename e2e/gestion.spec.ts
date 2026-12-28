@@ -39,7 +39,7 @@ test('scanner un ticket, créer la dépense, importer le relevé, rapprocher, ta
   await connexion(page, 'gestion')
   await expect(titre(page)).toHaveText('Gestion')
   const stat = (nom: string) => page.getByText(nom, { exact: true }).locator('xpath=ancestor::div[contains(@class,"rounded-card")][1]')
-  await expect(stat('Dépensé sur 12 mois')).toContainText('2 370,10') // dépenses de démo : coûts + bons de commande reçus (achats)
+  await expect(stat('Dépensé, 12 derniers mois')).toContainText('2 370,10') // dépenses de démo : coûts + bons de commande reçus (achats)
   await expect(page.getByRole('button', { name: /^Mouvements à rapprocher/ })).toContainText('19')
 
   // ── 1. Scanner le justificatif ──
@@ -93,7 +93,7 @@ test('scanner un ticket, créer la dépense, importer le relevé, rapprocher, ta
 
   // ── 5. Tableau de bord ──
   await page.getByRole('tab', { name: 'Tableau de bord' }).click()
-  await expect(stat('Dépensé sur 12 mois')).toContainText('2 418,80') // idem + ticket scanné
+  await expect(stat('Dépensé, 12 derniers mois')).toContainText('2 418,80') // idem + ticket scanné
   // CA présenté HT, TVA collectée à part (ferme de démo assujettie, 014)
   const ca = page.getByLabel('Chiffre d’affaires et TVA collectée', { exact: true })
   await expect(ca).toContainText('CA HT')

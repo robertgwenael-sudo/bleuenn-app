@@ -84,7 +84,7 @@ export default function Taches({ ctx }: { ctx: CtxTaches }) {
       {/* Charge de l'année */}
       <Card className="mb-4 p-3 sm:p-4">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-1">
-          <h2 className="font-sans text-sm font-semibold text-fg">Charge des 12 prochains mois <span className="font-normal text-fg-subtle">· tâches à faire</span></h2>
+          <h2 className="font-sans text-sm font-semibold text-fg">Charge des 12 mois à venir <span className="font-normal text-fg-subtle">· tâches à faire</span></h2>
           <Legende className="hidden sm:flex" />
         </div>
         {loading ? <Skeleton className="h-[6.5rem] w-full" />

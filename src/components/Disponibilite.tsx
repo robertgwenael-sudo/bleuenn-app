@@ -45,7 +45,7 @@ export default function Disponibilite({ ctx }: { ctx: any }) {
   return (
     <div>
       <PageHeader title="Disponibilité des fleurs" image={photos.tournesol}
-        description="Ce qui reste à proposer, semaine par semaine, sur les 12 prochains mois"
+        description="Ce qui reste à proposer, semaine par semaine, sur 12 mois à partir de cette semaine"
         actions={
           <Button onClick={() => setFiche(true)} disabled={!dispo} className="w-full sm:w-auto">
             <Store className="h-4 w-4" aria-hidden />Fiche disponibilités fleuristes
