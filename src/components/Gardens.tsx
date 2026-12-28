@@ -403,6 +403,10 @@ export default function Gardens({ ctx }: { ctx: any }) {
                     try { phrase = phraseOccupation({ surface_m2: Number(pl.surface_m2) }, calc, today) } catch { phrase = 'Occupation non calculable (dates incomplètes)' }
                     const occupeAujourdhui = surfaceOccupeeLe(calc, today)
                     const plPct = pl.surface_m2 > 0 ? (occupeAujourdhui / pl.surface_m2 * 100) : 0
+                    // Pic d'occupation sur la période affichée (l'année par défaut)
+                    let occupeMax = 0
+                    try { occupeMax = segmentsOccupation(calc, fenetreBase).reduce((m, sg) => Math.max(m, sg.surface_occupee), 0) } catch { occupeMax = 0 }
+                    const libellePeriode = periode === 'glissant' ? 'sur 12 mois' : `en ${periode}`
                     // Liste : ce qui occupe la planche dans la fenêtre, quelle que soit la saison.
                     // En cours : sans les plantations terminées ; l'an dernier : avec, en petit.
                     const visibles = plPlantings.filter(p => {
@@ -430,7 +434,8 @@ export default function Gardens({ ctx }: { ctx: any }) {
                       <li key={pl.id} className={cn('px-4 py-3 sm:px-5', conflits.length > 0 && 'bg-danger-soft/30')}>
                         <div className="flex items-center gap-2">
                           <EditableName value={pl.name} label="la planche" onSave={v => ctx.updatePlanche(pl.id, { name: v })} className="text-sm font-semibold text-fg" />
-                          <span className="num text-xs text-fg-subtle" title="Occupé aujourd’hui / surface de la planche">{Math.round(occupeAujourdhui * 100) / 100}/{pl.surface_m2} m²</span>
+                          <span className="num text-xs text-fg-subtle" title="Occupé aujourd’hui / surface de la planche">en ce moment {Math.round(occupeAujourdhui * 100) / 100}/{pl.surface_m2} m²</span>
+                          <span className={cn('num text-xs', occupeMax > pl.surface_m2 ? 'font-semibold text-danger' : 'text-fg-subtle')} title="Occupation maximale sur la période affichée / surface de la planche">· max {libellePeriode} {Math.round(occupeMax * 100) / 100}/{pl.surface_m2} m²</span>
                           <UsageBar pct={plPct} className="ml-1 hidden w-16 sm:block" />
                           {conflits.length > 0 && <Badge tone="red"><AlertTriangle className="h-3 w-3" aria-hidden />Conflit</Badge>}
                           <div className="ml-auto flex items-center gap-1">
