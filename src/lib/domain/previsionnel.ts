@@ -16,7 +16,7 @@
 // ============================================================
 
 import { ajouterJours, lundisEntre, type Intervalle } from './dates'
-import { caPrevuPlantation, repartitionPrevueValorisee, type PlantingReel } from './reel'
+import { caPrevuPlantation, repartitionPrevueValorisee, semainesDeRecoltePrevues, type PlantingReel } from './reel'
 import { recoltesDansPeriode } from './cultures'
 import type { Centimes, CultureType, DateISO } from './types'
 
@@ -139,4 +139,43 @@ export function moisDesSemaines(lundis: DateISO[]): { cle: string; annee: number
     else out.push({ cle: `${annee}-${String(mois).padStart(2, '0')}`, annee, mois, n: 1 })
   }
   return out
+}
+
+// ------------------------------------------------------------
+// Même périmètre partout : « récoltes prévues sur la période »
+// ------------------------------------------------------------
+// Le tableau de bord (CA et tiges potentiels de la saison), l'Analytique,
+// le récapitulatif du Calendrier lisent TOUS `previsionnelHebdo` sur les
+// plantations de la ferme, pour l'année civile de la saison (ou la fenêtre
+// de 12 mois) : semaines ISO dont le jeudi tombe dans la période, règle
+// RR/MP/RU, vivaces comptées pour chaque floraison de la période,
+// plantations sans date de récolte exclues et listées. Un même chiffre ne
+// peut donc pas différer d'un écran à l'autre.
+//
+// « Quoi semer » et « Vérification » ont un autre périmètre, voulu : les
+// plantations RATTACHÉES à une saison, avec tout leur revenu (on y prépare
+// les semis, une vivace plantée il y a deux ans n'a rien à semer). Leurs
+// libellés le disent.
+
+/** Tiges et CA prévus sur une période : le chiffre commun aux écrans. */
+export function potentielDeLaPeriode(plantings: PlantingPrevision[], periode: Intervalle): Pick<Previsionnel, 'tiges' | 'centimes' | 'non_calculables'> {
+  const p = previsionnelHebdo(plantings, periode)
+  return { tiges: p.tiges, centimes: p.centimes, non_calculables: p.non_calculables }
+}
+
+/**
+ * La plantation a-t-elle au moins une semaine de récolte prévue (après la
+ * règle de type) dans la période ? C'est la condition pour peser dans
+ * `previsionnelHebdo` : l'écran qui liste des plantations doit au moins
+ * montrer celles-là, quelle que soit leur saison de rattachement.
+ */
+export function contribueALaPeriode(p: PlantingPrevision, periode: Intervalle): boolean {
+  const semaines = new Set(semainesDeLaPeriode(periode))
+  for (const r of recoltesDansPeriode([p], periode)) {
+    if (!r.date_recolte || !r.date_fin) continue
+    try {
+      if (semainesDeRecoltePrevues(r).some(l => semaines.has(l))) return true
+    } catch { /* type illisible : remontée par previsionnelHebdo */ }
+  }
+  return false
 }

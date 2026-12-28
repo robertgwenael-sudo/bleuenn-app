@@ -5,8 +5,8 @@ import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YA
 import type { PlantingFull, Season } from '@/lib/types'
 import {
   ajouterJours, avecDatesDeRecolte, bornesSaison, chevauche, cycleDe, dureeJours, fenetreMensuelle, fenetresRecolte, finOccupation,
-  formatJourMois, formatMois, intersection, lundiDeSemaine, lundisEntre, maxDate, minDate, periodeOccupation, recoltesDansPeriode,
-  sansDatesDeRecolte, semaineIso, tigesPrevuesParSemaine, type Intervalle,
+  formatJourMois, formatMois, intersection, lundiDeSemaine, lundisEntre, maxDate, minDate, periodeOccupation,
+  sansDatesDeRecolte, semaineIso, tigesPrevuesParSemaine, contribueALaPeriode, previsionnelHebdo, type Intervalle, type PlantingPrevision,
 } from '@/lib/domain'
 import { Badge, Card, CardContent, CardHeader, Dialog, EmptyState, PageHeader, Select, cn } from '@/components/ui'
 import { EditPlantingForm } from '@/components/plantings/PlantingForms'
@@ -225,14 +225,22 @@ export default function Calendar({ ctx }: { ctx: any }) {
   const saisonFiltre = periode === '12m' ? null : seasons.find(s => s.id === periode) || null
   let fenetre: Intervalle
   let data: PlantingFull[]
+  // Période des totaux (tiges, revenu) : l'année civile de la saison, ou les 12 mois affichés.
+  // Même calcul que l'Analytique et le tableau de bord (previsionnelHebdo).
+  let periodeTotaux: Intervalle
+  const contribue = (p: PlantingFull) => { try { return contribueALaPeriode(p as PlantingPrevision, periodeTotaux) } catch { return false } }
   if (saisonFiltre) {
+    periodeTotaux = bornesSaison(saisonFiltre.year)
     data = farmPlantings.filter(p => p.season_id === saisonFiltre.id)
     fenetre = fenetreSaison(saisonFiltre, data)
-    // Vivaces d'une autre saison toujours en place : elles fleurissent aussi cette année
-    data = [...data, ...farmPlantings.filter(p => p.season_id !== saisonFiltre.id && cycleDe(p) === 'vivace' && occupe(p, fenetre))]
+    // D'une autre saison : vivaces toujours en place (elles fleurissent aussi cette année) et
+    // toute plantation qui récolte dans l'année (récolte à cheval, plantation pas encore reclassée)
+    data = [...data, ...farmPlantings.filter(p => p.season_id !== saisonFiltre.id
+      && ((cycleDe(p) === 'vivace' && occupe(p, fenetre)) || contribue(p)))]
   } else {
     fenetre = fenetreMensuelle(today, 12)
-    data = farmPlantings.filter(p => p.date_semis && occupe(p, fenetre))
+    periodeTotaux = fenetre
+    data = farmPlantings.filter(p => (p.date_semis && occupe(p, fenetre)) || contribue(p))
   }
   if (filterGarden) data = data.filter(p => p.garden_id === filterGarden)
   const semaines = semainesDe(fenetre)
@@ -240,12 +248,12 @@ export default function Calendar({ ctx }: { ctx: any }) {
   const semCourante = semaines.find(s => s.lundi === lundiCourant)
   const autresSaisons = Array.from(new Set(data.filter(p => p.season_id !== activeSeasonId).map(p => p.season_name).filter(Boolean)))
 
-  // Dédoublonnage culture + planche + date de semis
+  // Dédoublonnage par identifiant : deux plantations identiques (même culture, planche et
+  // date) sont deux plantations, elles comptent toutes les deux, comme dans l'Analytique
   const seen = new Set<string>()
   const unique = data.filter(p => {
-    const k = `${p.culture_name}|${p.garden_id}|${p.planche_id}|${p.date_semis}|${p.season_id}`
-    if (seen.has(k)) return false
-    seen.add(k)
+    if (seen.has(p.id)) return false
+    seen.add(p.id)
     return true
   })
 
@@ -270,8 +278,13 @@ export default function Calendar({ ctx }: { ctx: any }) {
   }
   const debutAnnee = (i: number) => i > 0 && semaines[i].num === 1
   const sansFloraison = sansDatesDeRecolte(unique)
-  // Récapitulatif : chaque floraison de la période compte (vivaces), sans les plantations sans date de récolte
-  const prevues = (ps: PlantingFull[]) => recoltesDansPeriode(avecDatesDeRecolte(ps), fenetre)
+  // Récapitulatif : tiges et revenu prévus sur la période des totaux, en centimes, même fonction
+  // que l'Analytique (vivaces : chaque floraison ; sans date de récolte : hors total, signalées)
+  const prevus = (ps: PlantingFull[]) => previsionnelHebdo(ps as PlantingPrevision[], periodeTotaux)
+  const eurosRonds = (c: number) => `${Math.round(c / 100).toLocaleString('fr-FR')} €`
+  const libelleTotaux = saisonFiltre
+    ? `récoltes prévues du 1er janvier au 31 décembre ${saisonFiltre.year}`
+    : `récoltes prévues de ${formatMois(fenetre.debut)} à ${formatMois(fenetre.fin)}`
 
   const titrePeriode = saisonFiltre
     ? `${saisonFiltre.name} : du ${formatJourMois(fenetre.debut)} ${fenetre.debut.slice(0, 4)} au ${formatJourMois(fenetre.fin)} ${fenetre.fin.slice(0, 4)}`
@@ -283,7 +296,7 @@ export default function Calendar({ ctx }: { ctx: any }) {
         actions={
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
             <Select aria-label="Période affichée" value={periode} onChange={e => setPeriode(e.target.value)} wrapperClassName="w-full sm:w-52">
-              <option value="12m">12 prochains mois</option>
+              <option value="12m">12 mois à venir</option>
               <optgroup label="Bilan d’une saison">
                 {[...seasons].sort((a, b) => b.year - a.year).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
               </optgroup>
@@ -316,7 +329,7 @@ export default function Calendar({ ctx }: { ctx: any }) {
 
       {unique.length === 0 ? (
         <Card>
-          <EmptyState image={photos.champTournesols} title={saisonFiltre ? `Aucune plantation pour ${saisonFiltre.name}` : 'Rien de prévu sur les 12 prochains mois'}
+          <EmptyState image={photos.champTournesols} title={saisonFiltre ? `Aucune plantation pour ${saisonFiltre.name}` : 'Rien de prévu sur les 12 mois à venir'}
             description="Ajoutez des cultures depuis Jardins & planches pour voir le calendrier se construire automatiquement." />
         </Card>
       ) : (
@@ -403,36 +416,37 @@ export default function Calendar({ ctx }: { ctx: any }) {
       {gardenGroups.length > 0 && (
         <section className="mt-8">
           <h2 className="mb-1 text-xl">Récapitulatif par jardin</h2>
-          <p className="mb-4 text-sm text-fg-muted">{saisonFiltre ? `Plantations de ${saisonFiltre.name}.` : 'Plantations qui occupent au moins un jour de la période, toutes saisons confondues.'}</p>
+          <p className="mb-4 text-sm text-fg-muted">
+            {saisonFiltre ? `Plantations de ${saisonFiltre.name}, et celles d’autres saisons qui récoltent en ${saisonFiltre.year}.` : 'Plantations qui occupent au moins un jour de la période, toutes saisons confondues.'}
+            {' '}Tiges nettes et revenu : {libelleTotaux}, comme l’Analytique.
+          </p>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {gardenGroups.map(group => {
               const totalPlants = group.plantings.reduce((s, p) => s + (p.plants_count || 0), 0)
-              const totalTiges = prevues(group.plantings).reduce((s, p) => s + (p.tiges_estimees || 0), 0)
-              const totalRevenu = prevues(group.plantings).reduce((s, p) => s + (Number(p.revenu_estime) || 0), 0)
+              const prev = prevus(group.plantings)
               return (
                 <Card key={group.gardenId} className="p-4">
                   <h3 className="font-sans text-sm font-semibold">{group.gardenName}</h3>
-                  <p className="text-xs text-fg-muted">{group.plantings.length} culture{group.plantings.length > 1 ? 's' : ''}</p>
+                  <p className="text-xs text-fg-muted">{group.plantings.length} plantation{group.plantings.length > 1 ? 's' : ''}</p>
                   <dl className="mt-3 grid grid-cols-3 gap-2">
                     <div><dt className="text-xs text-fg-subtle">Plants</dt><dd className="num text-lg font-semibold text-fg">{totalPlants}</dd></div>
-                    <div><dt className="text-xs text-fg-subtle">Tiges nettes</dt><dd className="num text-lg font-semibold text-fg">{totalTiges}</dd></div>
-                    <div><dt className="text-xs text-fg-subtle">Revenu est.</dt><dd className="num text-lg font-semibold text-primary">{Math.round(totalRevenu).toLocaleString('fr-FR')} €</dd></div>
+                    <div><dt className="text-xs text-fg-subtle">Tiges nettes</dt><dd className="num text-lg font-semibold text-fg">{prev.tiges.toLocaleString('fr-FR')}</dd></div>
+                    <div><dt className="text-xs text-fg-subtle">Revenu est.</dt><dd className="num text-lg font-semibold text-primary">{eurosRonds(prev.centimes)}</dd></div>
                   </dl>
                 </Card>
               )
             })}
             {gardenGroups.length > 1 && (() => {
               const gTotalPlants = unique.reduce((s, p) => s + (p.plants_count || 0), 0)
-              const gTotalTiges = prevues(unique).reduce((s, p) => s + (p.tiges_estimees || 0), 0)
-              const gTotalRevenu = prevues(unique).reduce((s, p) => s + (Number(p.revenu_estime) || 0), 0)
+              const gPrev = prevus(unique)
               return (
                 <Card className="border-primary/40 bg-primary-soft/40 p-4">
                   <h3 className="font-sans text-sm font-semibold">Total général</h3>
-                  <p className="text-xs text-fg-muted">{unique.length} cultures — {gardenGroups.length} jardins</p>
+                  <p className="text-xs text-fg-muted">{unique.length} plantations, {gardenGroups.length} jardins</p>
                   <dl className="mt-3 grid grid-cols-3 gap-2">
                     <div><dt className="text-xs text-fg-subtle">Plants</dt><dd className="num text-xl font-semibold text-fg">{gTotalPlants}</dd></div>
-                    <div><dt className="text-xs text-fg-subtle">Tiges nettes</dt><dd className="num text-xl font-semibold text-fg">{gTotalTiges}</dd></div>
-                    <div><dt className="text-xs text-fg-subtle">Revenu est.</dt><dd className="num text-xl font-semibold text-primary">{Math.round(gTotalRevenu).toLocaleString('fr-FR')} €</dd></div>
+                    <div><dt className="text-xs text-fg-subtle">Tiges nettes</dt><dd className="num text-xl font-semibold text-fg">{gPrev.tiges.toLocaleString('fr-FR')}</dd></div>
+                    <div><dt className="text-xs text-fg-subtle">Revenu est.</dt><dd className="num text-xl font-semibold text-primary">{eurosRonds(gPrev.centimes)}</dd></div>
                   </dl>
                 </Card>
               )
@@ -447,7 +461,7 @@ export default function Calendar({ ctx }: { ctx: any }) {
         const chartData = semaines.map((s, i) => ({ cle: s.lundi, label: libSemaine(s), plants: plantsEnCellule[i], tiges: tigesARecolter[i] }))
         return (
           <Card className="mt-8">
-            <CardHeader title="Plants en cellule et tiges à récolter" description={`Par semaine, ${saisonFiltre ? saisonFiltre.name : 'sur les 12 prochains mois'}`}
+            <CardHeader title="Plants en cellule et tiges à récolter" description={`Par semaine, ${saisonFiltre ? `du ${formatJourMois(fenetre.debut)} ${fenetre.debut.slice(0, 4)} au ${formatJourMois(fenetre.fin)} ${fenetre.fin.slice(0, 4)}` : `de ${formatMois(fenetre.debut)} à ${formatMois(fenetre.fin)}`}`}
               icon={<CalendarRange className="h-4 w-4" />} />
             <CardContent>
               <CourbesSemaines data={chartData} />

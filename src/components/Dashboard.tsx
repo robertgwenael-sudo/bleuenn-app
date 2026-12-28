@@ -6,8 +6,11 @@ import { toast } from 'sonner'
 import { CalendarClock, ChevronRight, Coins, Fence, Flower, Ruler, Store, Target } from 'lucide-react'
 import { getPlantingStatus } from '@/lib/types'
 import type { PlantingFull } from '@/lib/types'
-import { grouperParEcheance, type Tache } from '@/lib/domain'
-import { eurosEnCentimes, formatEuros, sommeCentimes } from '@/lib/domain/montants'
+import {
+  bornesSaison, chiffreAffaires, grouperParEcheance, potentielDeLaPeriode, surfacesFerme, syntheseParCanal,
+  type PlantingPrevision, type Tache, type VenteCalcul,
+} from '@/lib/domain'
+import { formatEuros } from '@/lib/domain/montants'
 import { ModifierObjectif, objectifCentimes } from '@/components/saisons/ObjectifCA'
 import { useTaches, type UseTaches } from '@/hooks/useTaches'
 import { TacheLigne } from '@/components/taches/TacheLigne'
@@ -18,7 +21,8 @@ import { SegmentedBar } from '@/components/charts/SegmentedBar'
 import { useUI } from '@/components/shell/ui-context'
 import { photos } from '@/lib/images'
 
-const eur = (v: number) => `${v.toLocaleString('fr-FR', { maximumFractionDigits: 0 })} €`
+/** Centimes affichés en euros ronds (affichage seulement, les calculs restent en centimes). */
+const eurosRonds = (c: number) => `${Math.round(c / 100).toLocaleString('fr-FR')} €`
 
 /** Une section de la carte « Prochaines tâches ». */
 function GroupeTaches({ titre, taches, ton, max, tk }: {
@@ -42,11 +46,9 @@ function GroupeTaches({ titre, taches, ton, max, tk }: {
   )
 }
 
-/** « 2 vivaces sans date de floraison » (ou « plantations » si des bisannuelles s'y mêlent). */
-function libelleSansFloraison(ps: PlantingFull[]): string {
-  const n = ps.length
-  const vivaces = ps.every(p => p.cycle === 'vivace')
-  return `${n} ${vivaces ? (n > 1 ? 'vivaces' : 'vivace') : (n > 1 ? 'plantations' : 'plantation')} sans date de floraison`
+/** « 2 plantations hors prévisionnel », comme l'Analytique. */
+function libelleHorsPrevisionnel(n: number): string {
+  return `${n} plantation${n > 1 ? 's' : ''} hors prévisionnel (donnée manquante)`
 }
 
 export default function Dashboard({ ctx, onNav }: { ctx: any; onNav?: (id: string) => void }) {
@@ -58,25 +60,36 @@ export default function Dashboard({ ctx, onNav }: { ctx: any; onNav?: (id: strin
   const sales = ctx.sales || []
   const season = ctx.activeSeason
 
-  // 013 : plantations sans début de floraison (toute la ferme), hors prévisionnel
-  const sansFloraison: PlantingFull[] = ctx.plantingsFloraisonManquante || []
-  const totalTiges = plantings.reduce((s: number, p: PlantingFull) => s + (p.tiges_estimees || 0), 0)
-  const totalCA = plantings.reduce((s: number, p: PlantingFull) => s + (p.revenu_estime || 0), 0)
-  const totalM2 = (ctx.gardens || []).reduce((s: number, g: any) => s + (g.surface_m2 || 0), 0)
+  // CA et tiges potentiels : récoltes prévues dans l'année civile de la saison active, toutes
+  // plantations de la ferme (vivaces comprises), même calcul et même total que l'Analytique
+  // « Année N » et le récapitulatif du Calendrier. Plantations sans dates : listées, hors total.
+  const toutesFerme: PlantingFull[] = ctx.farmPlantingsTout?.length ? ctx.farmPlantingsTout
+    : ctx.farmPlantings?.length ? ctx.farmPlantings : plantings
+  const annee: number | null = Number.isInteger(season?.year) ? season.year : null
+  const potentiel = useMemo(() => {
+    if (annee === null) return null
+    try { return { ...potentielDeLaPeriode(toutesFerme as PlantingPrevision[], bornesSaison(annee)), erreur: null } } catch (e) {
+      console.error('[tableau de bord] CA potentiel', e)
+      return { tiges: 0, centimes: 0, non_calculables: [], erreur: e instanceof Error ? e.message : String(e) }
+    }
+  }, [toutesFerme, annee])
+  // Surface cultivable : somme des planches (la surface déclarée des jardins peut différer)
+  const surfaces = surfacesFerme(ctx.gardens || [])
   const enRecolte = plantings.filter((p: PlantingFull) => getPlantingStatus(p) === 'En récolte').length
   const actives = plantings.filter((p: PlantingFull) => getPlantingStatus(p) !== 'Terminé').length
 
-  const ventesTotal = sales.reduce((s: number, v: any) => s + (v.total || 0), 0)
+  // CA réalisé : ventes de la saison, en centimes, même calcul que l'écran Ventes
+  const ventesC = chiffreAffaires(sales as VenteCalcul[])
   // Objectif en centimes ; null = non renseigné (jamais de valeur inventée)
   const goalC = objectifCentimes(season?.revenue_goal)
-  const ventesC = sommeCentimes(sales.map((v: any) => eurosEnCentimes(String(v.total ?? 0))))
   const pct = goalC ? Math.min(100, (ventesC / goalC) * 100) : 0
 
   const now = new Date()
 
   const channels = ['Marché', 'Fleuriste', 'Abo.', 'Mariage', 'Deuil']
   const channelFull = ['Marché', 'Fleuriste', 'Abonnements', 'Mariage', 'Deuil']
-  const channelCA = channelFull.map(c => sales.filter((v: any) => v.channel === c).reduce((s: number, v: any) => s + (v.total || 0), 0))
+  const parCanal = new Map(syntheseParCanal(sales as VenteCalcul[]).map(x => [x.cle, x.total_centimes]))
+  const channelCA = channelFull.map(c => parCanal.get(c) ?? 0)
 
   const typeCounts = [
     { label: 'RR — Récolte répétitive', value: plantings.filter((p: PlantingFull) => p.culture_type === 'RR').length, colorClass: 'bg-chart-1' },
@@ -109,7 +122,7 @@ export default function Dashboard({ ctx, onNav }: { ctx: any; onNav?: (id: strin
               {hello}{firstName ? ` ${firstName}` : ''}
             </h1>
             <p className="mt-2 text-sm text-white/85">
-              {season?.name || 'Saison en cours'} · {actives} culture{actives > 1 ? 's' : ''} active{actives > 1 ? 's' : ''}
+              {season?.name || 'Saison en cours'} · {actives} plantation{actives > 1 ? 's' : ''} en cours ou à venir
               {enRecolte > 0 && <> · {enRecolte} en récolte</>}
             </p>
           </div>
@@ -132,19 +145,22 @@ export default function Dashboard({ ctx, onNav }: { ctx: any; onNav?: (id: strin
       {/* KPI */}
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <Stat className="col-span-2 xl:col-span-1" label="CA réalisé" icon={<Target />}
-          value={eur(ventesTotal)}
+          value={eurosRonds(ventesC)}
           sub={goalC === null
             ? <span className="inline-flex items-center gap-1">Objectif non renseigné <ModifierObjectif ctx={ctx} /></span>
             : <span className="inline-flex items-center gap-1">Objectif {formatEuros(goalC)} · <strong className="font-semibold text-fg">{pct.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %</strong> <ModifierObjectif ctx={ctx} /></span>}>
           {goalC !== null && <Progress value={pct} className="mt-3" label="Progression vers l’objectif de chiffre d’affaires" />}
         </Stat>
-        <Stat label="CA potentiel" icon={<Coins />} value={eur(totalCA)}
-          sub={sansFloraison.length > 0
-            ? <span className="text-warning" data-testid="ca-sans-floraison">{libelleSansFloraison(sansFloraison)} : hors prévisionnel</span>
-            : 'sur toutes les cultures'} />
-        <Stat label="Tiges potentielles" icon={<Flower />} value={Math.round(totalTiges).toLocaleString('fr-FR')} sub="saison complète" />
-        <Stat className="col-span-2 sm:col-span-1" label="Surface totale" icon={<Ruler />} value={`${totalM2.toLocaleString('fr-FR')} m²`}
-          sub={`${(ctx.gardens || []).length} jardins · ${actives} cultures actives`} />
+        <Stat label="CA potentiel" icon={<Coins />} value={potentiel === null ? 'non calculable' : potentiel.erreur ? 'non calculable' : eurosRonds(potentiel.centimes)}
+          sub={potentiel?.erreur
+            ? <span className="text-danger">{potentiel.erreur}</span>
+            : potentiel && potentiel.non_calculables.length > 0
+              ? <span className="text-warning" data-testid="ca-sans-floraison">Récoltes prévues en {annee} · {libelleHorsPrevisionnel(potentiel.non_calculables.length)}</span>
+              : annee === null ? 'saison non renseignée' : `récoltes prévues en ${annee}, toutes plantations`} />
+        <Stat label="Tiges potentielles" icon={<Flower />} value={potentiel === null || potentiel.erreur ? 'non calculable' : potentiel.tiges.toLocaleString('fr-FR')}
+          sub={annee === null ? 'saison non renseignée' : `tiges nettes récoltées en ${annee}`} />
+        <Stat className="col-span-2 sm:col-span-1" label="Surface cultivée" icon={<Ruler />} value={`${surfaces.planches_m2.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} m²`}
+          sub={`${surfaces.nb_planches} planches dans ${(ctx.gardens || []).length} jardins${surfaces.jardins_m2 !== surfaces.planches_m2 ? ` (${surfaces.jardins_m2.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} m² déclarés)` : ''}`} />
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
@@ -174,7 +190,7 @@ export default function Dashboard({ ctx, onNav }: { ctx: any; onNav?: (id: strin
 
         {/* Types de cultures */}
         <Card className="lg:col-span-2">
-          <CardHeader title="Cultures par type" description={`${plantings.length} plantations sur la saison`} />
+          <CardHeader title="Cultures par type" description={`${plantings.length} plantations rattachées à la saison ${season?.name ?? ''}`} />
           <CardContent>
             <SegmentedBar items={typeCounts} unit="plantations" />
           </CardContent>
@@ -182,11 +198,11 @@ export default function Dashboard({ ctx, onNav }: { ctx: any; onNav?: (id: strin
       </div>
 
       <Card>
-        <CardHeader title="CA réel par canal" description={`${sales.length} ventes enregistrées · ${eur(ventesTotal)}`}
+        <CardHeader title="CA réel par canal" description={`${sales.length} ventes de la saison · ${eurosRonds(ventesC)}`}
           action={<Button variant="ghost" size="sm" onClick={() => go('ventes')}>Ventes</Button>} />
         <CardContent>
           {sales.length > 0
-            ? <HBarChart data={channels.map((c, i) => ({ label: c, value: channelCA[i] }))} format={eur} seriesName="CA réel" />
+            ? <HBarChart data={channels.map((c, i) => ({ label: c, value: channelCA[i] / 100 }))} format={v => `${Math.round(v).toLocaleString('fr-FR')} €`} seriesName="CA réel" />
             : <EmptyState compact icon={<Store className="h-5 w-5" />} title="Aucune vente pour l’instant"
                 action={<Button variant="secondary" size="sm" onClick={() => go('ventes', 'new-sale')}>Enregistrer une vente</Button>} />}
         </CardContent>

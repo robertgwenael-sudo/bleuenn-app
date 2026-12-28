@@ -8,7 +8,7 @@ import { WeeklyAreaChart } from '@/components/charts/WeeklyAreaChart'
 import { Hypothese } from '@/components/reel/commun'
 import { photos } from '@/lib/images'
 import {
-  anneesDesSaisons, bornesSaison, centimesEnEuros, fenetreGlissante, formatEuros, formatSemaine, lundiDeSemaine,
+  anneesDesSaisons, bornesSaison, centimesEnEuros, fenetreMensuelle, formatEuros, formatMois, formatSemaine, lundiDeSemaine,
   moisDesSemaines, moyenneCentimes, previsionnelHebdo, semaineIso, type Intervalle, type PlantingPrevision,
 } from '@/lib/domain'
 
@@ -18,7 +18,9 @@ import {
 // Calcul dans src/lib/domain/previsionnel.ts : semaines ISO datées (année
 // comprise), répartition RR/MP/RU de reel.ts, centimes entiers. Lecture par
 // dates sur toutes les plantations de la ferme, sur une année civile ou sur
-// les 12 prochains mois.
+// 12 mois du mois en cours (la même fenêtre que le Calendrier et les Jardins).
+// Le total de l'année de la saison active est le « CA potentiel » du tableau
+// de bord (`potentielDeLaPeriode`, même fonction).
 // ============================================================
 
 // Pastille de type (identité) : mêmes teintes que la palette graphique validée
@@ -47,7 +49,7 @@ export default function Analytique({ ctx }: { ctx: any }) {
   if (filterType) data = data.filter(p => p.culture_type === filterType)
 
   const periode: Intervalle = periodeChoix === '12m'
-    ? { debut: lundiDeSemaine(today), fin: fenetreGlissante(today).fin }
+    ? fenetreMensuelle(today, 12)
     : bornesSaison(Number(periodeChoix))
   const prev = useMemo(() => previsionnelHebdo(data as PlantingPrevision[], periode), [data, periode.debut, periode.fin]) // eslint-disable-line react-hooks/exhaustive-deps
   const lundis = prev.semaines.map(s => s.lundi)
@@ -62,7 +64,7 @@ export default function Analytique({ ctx }: { ctx: any }) {
   const tickLabel = (i: number) => debutsDeMois.get(i) ?? ''
   const tooltipLabel = (i: number) => (lundis[i] ? formatSemaine(lundis[i]) : '')
   const maxCA = Math.max(1, ...prev.semaines.map(s => s.centimes))
-  const libellePeriode = periodeChoix === '12m' ? 'les 12 prochains mois' : `l’année ${periodeChoix}`
+  const libellePeriode = periodeChoix === '12m' ? `12 mois, de ${formatMois(periode.debut)} à ${formatMois(periode.fin)}` : `l’année ${periodeChoix}`
   const stickyCol = 'sticky left-0 z-[1] bg-surface'
 
   return (
@@ -71,7 +73,7 @@ export default function Analytique({ ctx }: { ctx: any }) {
         actions={
           <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
             <Select aria-label="Période" value={periodeChoix} onChange={e => setPeriodeChoix(e.target.value)} wrapperClassName="col-span-2 sm:w-44">
-              <option value="12m">12 prochains mois</option>
+              <option value="12m">12 mois à venir</option>
               {annees.map(a => <option key={a} value={String(a)}>Année {a}</option>)}
             </Select>
             <Select aria-label="Jardin" value={filterGarden} onChange={e => setFilterGarden(e.target.value)} wrapperClassName="sm:w-48">
@@ -86,8 +88,8 @@ export default function Analytique({ ctx }: { ctx: any }) {
         } />
 
       <div className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-        <Stat label="CA prévisionnel total" value={formatEuros(prev.centimes)} icon={<Coins />} />
-        <Stat label="Tiges à vendre" value={prev.tiges.toLocaleString('fr-FR')} icon={<Flower />} />
+        <Stat label="CA prévisionnel total" value={formatEuros(prev.centimes)} icon={<Coins />} sub={`récoltes prévues sur ${libellePeriode}`} />
+        <Stat label="Tiges à vendre" value={prev.tiges.toLocaleString('fr-FR')} icon={<Flower />} sub="tiges nettes, après pertes au champ" />
         <Stat label="Semaines de vente" value={prev.semainesDeVente} icon={<CalendarRange />} />
         <Stat label="CA moyen / semaine de vente" icon={<TrendingUp />}
           value={prev.semainesDeVente > 0 ? formatEuros(moyenneCentimes(prev.centimes, prev.semainesDeVente) ?? 0) : 'non calculable'} />
