@@ -11,6 +11,14 @@ export type SectionId =
 
 export type Section = { id: SectionId; label: string; short: string; icon: LucideIcon; key: string; description: string }
 
+/**
+ * Écrans retirés des menus (réunion du 22/11/2026 avec Marine) : elle ne saisira
+ * pas ses récoltes en pleine saison, donc la saisie des récoltes et le prévu/réel
+ * qui en dépend resteraient vides. Le code et les données sont gardés : l'écran
+ * s'ouvre encore par son adresse (#recoltes, #reel) si on le réactive.
+ */
+export const SECTIONS_MASQUEES = new Set<SectionId>(['recoltes', 'reel'])
+
 export const SECTIONS: Section[] = [
   { id: 'dashboard', label: 'Tableau de bord', short: 'Accueil', icon: LayoutDashboard, key: 't', description: 'Vue d’ensemble de la saison' },
   { id: 'taches', label: 'Tâches', short: 'Tâches', icon: ListChecks, key: 'h', description: 'Travaux du mois, semaine par semaine' },
@@ -38,15 +46,18 @@ export const SECTIONS: Section[] = [
 ]
 
 export const NAV_GROUPS: { label: string; ids: SectionId[] }[] = [
-  { label: 'Pilotage', ids: ['dashboard', 'taches', 'reel', 'rentabilite', 'gestion', 'justificatifs', 'analytique'] },
+  { label: 'Pilotage', ids: ['dashboard', 'taches', 'rentabilite', 'gestion', 'justificatifs', 'analytique'] },
   { label: 'Cultures', ids: ['jardins', 'quoi-semer', 'semis', 'calendrier', 'journal', 'disponibilite'] },
-  { label: 'Commercial', ids: ['recoltes', 'livraisons', 'ventes', 'factures', 'clients'] },
+  { label: 'Commercial', ids: ['livraisons', 'ventes', 'factures', 'clients'] },
   { label: 'Référentiel', ids: ['catalogue', 'commandes', 'fournisseurs', 'verification', 'exports'] },
 ]
 
 /** Raccourcis de la barre basse mobile (le reste est dans le tiroir). */
 // Récoltes : hors barre basse (Marine ne les saisit pas), toujours accessible depuis le menu complet.
 export const MOBILE_TABS: SectionId[] = ['dashboard', 'quoi-semer', 'ventes', 'calendrier']
+
+/** Sections proposées dans les menus, la palette et les raccourcis. */
+export const SECTIONS_VISIBLES: Section[] = SECTIONS.filter(s => !SECTIONS_MASQUEES.has(s.id))
 
 export const sectionById = (id: string) => SECTIONS.find(s => s.id === id) || SECTIONS[0]
 export const VALID_IDS = new Set<string>(SECTIONS.map(s => s.id))

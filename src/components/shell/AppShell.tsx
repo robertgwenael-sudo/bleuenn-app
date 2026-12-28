@@ -11,7 +11,7 @@ import { ProfileDialog } from './ProfileDialog'
 import { DemoBanner } from './DemoBanner'
 import { DuplicatePlanDialog } from './DuplicatePlanDialog'
 import { FieldBackdrop } from './FieldBackdrop'
-import { SECTIONS } from './nav'
+import { SECTIONS_VISIBLES } from './nav'
 import { UIProvider, useUI, type Intent } from './ui-context'
 import TeamPanel from '@/components/TeamPanel'
 import { cn } from '@/components/ui/cn'
@@ -19,7 +19,6 @@ import { cn } from '@/components/ui/cn'
 const COLLAPSE_KEY = 'bleuenn-sidebar-collapsed'
 
 const CREATE_KEYS: Record<string, [string, Intent]> = {
-  r: ['recoltes', 'new-harvest'],
   v: ['ventes', 'new-sale'],
   j: ['jardins', 'new-garden'],
   c: ['catalogue', 'new-culture'],
@@ -74,7 +73,7 @@ function Shell({ ctx, section, onNav, children, palette, setPalette, setShortcut
       pending.current = null
       if (prev && Date.now() - prev.at < 1200) {
         if (prev.key === 'g') {
-          const s = SECTIONS.find(x => x.key === k)
+          const s = SECTIONS_VISIBLES.find(x => x.key === k)
           if (s) { e.preventDefault(); onNav(s.id) }
           return
         }

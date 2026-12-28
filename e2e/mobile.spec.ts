@@ -11,7 +11,7 @@ test('mobile : barre du bas', async ({ page }) => {
   for (const nom of ['Accueil', 'Quoi semer', 'Ventes', 'Calendrier']) {
     await expect(barre.getByRole('link', { name: nom })).toBeVisible()
   }
-  // Récoltes : hors barre basse, accessible par « Plus »
+  // Récoltes : hors barre basse et hors menus
   await expect(barre.getByRole('link', { name: 'Récoltes' })).toHaveCount(0)
 
   await barre.getByRole('link', { name: 'Ventes' }).tap()
@@ -29,9 +29,14 @@ test('mobile : barre du bas', async ({ page }) => {
 })
 
 test('mobile : formulaire de récolte', async ({ page }) => {
+  // Récoltes est retiré des menus (Marine ne saisit pas ses récoltes) : absent du
+  // tiroir, l'écran reste ouvrable par son adresse.
   await connexion(page)
   await page.getByRole('navigation', { name: 'Navigation rapide' }).getByRole('button', { name: 'Plus' }).tap()
-  await page.getByRole('dialog').getByRole('link', { name: 'Récoltes' }).tap()
+  await expect(page.getByRole('dialog').getByRole('link', { name: 'Récoltes' })).toHaveCount(0)
+  await expect(page.getByRole('dialog').getByRole('link', { name: 'Prévu / réel' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => { window.location.hash = 'recoltes' })
   await expect(titre(page)).toHaveText('Récoltes')
 
   const culture = page.getByRole('combobox', { name: 'Culture / planche' })

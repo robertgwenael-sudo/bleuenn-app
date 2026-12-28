@@ -1,9 +1,9 @@
 'use client'
 import { Command } from 'cmdk'
 import {
-  BookOpen, CalendarDays, CopyPlus, Fence, Keyboard, LogOut, Monitor, Moon, Plus, Scissors, Store, Sun, Users,
+  BookOpen, CalendarDays, CopyPlus, Fence, Keyboard, LogOut, Monitor, Moon, Plus, Store, Sun, Users,
 } from 'lucide-react'
-import { SECTIONS } from './nav'
+import { SECTIONS_VISIBLES } from './nav'
 import { useTheme } from './theme'
 import type { Intent } from './ui-context'
 
@@ -32,7 +32,6 @@ export function CommandPalette({ open, onOpenChange, onNav, onIntent, onTeam, on
   const run = (fn: () => void) => { onOpenChange(false); setTimeout(fn, 0) }
 
   const actions: { label: string; icon: React.ReactNode; keys: string[]; section: string; intent: Intent; words: string }[] = [
-    { label: 'Saisir une récolte', icon: <Scissors />, keys: ['N', 'R'], section: 'recoltes', intent: 'new-harvest', words: 'récolte tiges cueillette ajouter' },
     { label: 'Enregistrer une vente', icon: <Store />, keys: ['N', 'V'], section: 'ventes', intent: 'new-sale', words: 'vente marché fleuriste ajouter' },
     { label: 'Créer un jardin', icon: <Fence />, keys: ['N', 'J'], section: 'jardins', intent: 'new-garden', words: 'jardin parcelle ajouter' },
     { label: 'Ajouter une culture au catalogue', icon: <BookOpen />, keys: ['N', 'C'], section: 'catalogue', intent: 'new-culture', words: 'culture variété catalogue ajouter' },
@@ -78,7 +77,7 @@ export function CommandPalette({ open, onOpenChange, onNav, onIntent, onTeam, on
         </Command.Group>
 
         <Command.Group heading="Aller à" className={groupCls}>
-          {SECTIONS.map(s => {
+          {SECTIONS_VISIBLES.map(s => {
             const Icon = s.icon
             return (
               <Command.Item key={s.id} value={`${s.label} ${s.description}`} className={itemCls} onSelect={() => run(() => onNav(s.id))}>

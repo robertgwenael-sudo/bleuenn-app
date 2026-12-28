@@ -1,6 +1,6 @@
 'use client'
 import { Dialog } from '@/components/ui/Dialog'
-import { SECTIONS } from './nav'
+import { SECTIONS_VISIBLES } from './nav'
 
 const Key = ({ k }: { k: string }) => (
   <kbd className="min-w-[1.6rem] rounded-md border border-border bg-surface-2 px-1.5 py-0.5 text-center font-sans text-xs font-medium text-fg-muted shadow-xs">{k}</kbd>
@@ -33,14 +33,13 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
           <Row label="Cette aide" keys={['?']} />
           <Row label="Replier la barre latérale" keys={['[']} />
           <h3 className="mb-1 mt-4 font-sans text-xs font-semibold uppercase tracking-wider text-fg-subtle">Créer</h3>
-          <Row label="Nouvelle récolte" keys={['N', 'R']} then />
           <Row label="Nouvelle vente" keys={['N', 'V']} then />
           <Row label="Nouveau jardin" keys={['N', 'J']} then />
           <Row label="Nouvelle culture" keys={['N', 'C']} then />
         </section>
         <section>
           <h3 className="mb-1 font-sans text-xs font-semibold uppercase tracking-wider text-fg-subtle">Aller à</h3>
-          {SECTIONS.map(s => <Row key={s.id} label={s.label} keys={['G', s.key.toUpperCase()]} then />)}
+          {SECTIONS_VISIBLES.map(s => <Row key={s.id} label={s.label} keys={['G', s.key.toUpperCase()]} then />)}
         </section>
       </div>
     </Dialog>
