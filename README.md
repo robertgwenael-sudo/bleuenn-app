@@ -54,4 +54,10 @@ d'abord dans une transaction annulée (voir `CLAUDE.md`), puis s'applique.
 - Plan Pro recommandé : sauvegardes quotidiennes, pas de mise en pause,
   protection contre les mots de passe compromis.
 
+## Serveur MCP (Claude)
+
+`https://bleuenn-app.vercel.app/api/mcp` : lire et corriger le plan de culture depuis
+Claude, avec les droits de la personne connectée (OAuth 2.1 de Supabase Auth, RLS).
+Réglages Supabase et Vercel, outils et limites : `docs/mcp.md`.
+
 Voir `CLAUDE.md` pour les règles de développement.

@@ -74,6 +74,8 @@ d'abord pour la saisie au champ.
     src/components/   écrans ; ui/ design system ; shell/ navigation (nav.ts)
     src/lib/demo/     faux client Supabase en mémoire (NEXT_PUBLIC_DEMO=1) ;
                       données par domaine dans seeds/
+    src/lib/mcp/      serveur MCP distant (/api/mcp, outils, auth OAuth Supabase, voir docs/mcp.md) :
+                      client Supabase au jeton de l'utilisatrice, jamais service_role
     supabase/migrations/  001 → 012 appliquées en production ; 013 → 016 écrites et testées,
                           à appliquer dans l'ordre (voir README)
 
