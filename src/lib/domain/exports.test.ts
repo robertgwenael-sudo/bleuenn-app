@@ -207,7 +207,7 @@ describe('catalogue', () => {
       expect(csv.startsWith(BOM)).toBe(true)
       expect(csv.split('\r\n')).toHaveLength(2)
     }
-    expect(new Set(EXPORTS.map(e => e.cle)).size).toBe(8)
+    expect(new Set(EXPORTS.map(e => e.cle)).size).toBe(9)
   })
 })
 

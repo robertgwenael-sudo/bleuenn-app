@@ -2,12 +2,12 @@
 // Grandeurs dérivées des données de gestion, calculées par le domaine
 // (src/lib/domain/gestion.ts), partagées par les onglets de l'écran.
 import { useMemo } from 'react'
-import { encaisseVente, eurosEnCentimes, type BankAccount, type BankMatch, type BankTransaction, type DateISO } from '@/lib/domain'
+import { eurosEnCentimes, type BankAccount, type BankMatch, type BankTransaction, type DateISO } from '@/lib/domain'
 import { depensesParCategorie } from '@/lib/domain/couts'
 import { ventesFacturees } from '@/lib/domain/factures'
 import {
-  aEncaisser, actif, caEtTvaParMois, depensesSansJustificatif, ventesEncaisseNonCalculable, fluxDepenses, moisGlissants, piecesRapprochees, recettesEncaissees,
-  resteARapprocher, soldeCompte, totalTresorerie, tresorerieParMois, type Cible, type Rapprochement, type Recette,
+  aEncaisser, actif, caEtTvaParMois, depensesSansJustificatif, encaisseBancaire, ventesEncaisseNonCalculable, fluxDepenses, moisGlissants, piecesRapprochees, recettesEncaissees,
+  resteARapprocher, resteVente, soldeCompte, totalTresorerie, tresorerieParMois, type Cible, type Rapprochement, type Recette,
 } from '@/lib/domain/gestion'
 import type { useGestion } from '@/hooks/useGestion'
 
@@ -59,15 +59,20 @@ export function useDonneesGestion(g: G, aujourdhui: DateISO) {
         const f = facturesParId.get(p.invoice_id)
         return { type: 'paiement' as const, id: p.id, date: p.date, montant: eurosEnCentimes(p.amount), libelle: [f?.numero, f?.client_nom, p.reference].filter(Boolean).join(' ') }
       }),
-      // Une vente se rapproche de son encaissé TTC ; TVA non calculable : pas proposée
+      // Une vente se rapproche de son encaissé TTC, espèces de fin de marché exclues (elles
+      // arrivent par le dépôt, 018), sur un ou plusieurs mouvements : reste proposé.
+      // TVA non calculable : pas proposée.
       ...ventesSF.flatMap(v => {
-        const m = encaisseVente(v)
-        return m === null ? [] : [{ type: 'vente' as const, id: v.id, date: v.date, montant: m, libelle: [v.channel, v.client].filter(Boolean).join(' ') }]
+        const e = encaisseBancaire(v, g.especesParVente.get(v.id) ?? null)
+        const m = e === null ? 0 : resteVente(e, v.id, g.liens)
+        return m <= 0 ? [] : [{ type: 'vente' as const, id: v.id, date: v.date, montant: m, libelle: [v.channel, v.client].filter(Boolean).join(' ') }]
       }),
+      // 018 : dépôt d'espèces en banque (mouvement de fonds, la recette est la vente du marché)
+      ...g.depots.map(dp => ({ type: 'depot' as const, id: dp.id, date: dp.date, montant: eurosEnCentimes(dp.montant), libelle: `Dépôt d’espèces ${dp.notes ?? ''}`.trim() })),
     ]
 
     /** Rapprochement actif d'une pièce : date du mouvement et compte. */
-    const rapprochementDe = (col: 'cost_id' | 'payment_id' | 'sale_id', id: string): Rapprochement | null => {
+    const rapprochementDe = (col: 'cost_id' | 'payment_id' | 'sale_id' | 'depot_id', id: string): Rapprochement | null => {
       const l = g.liens.find(x => actif(x) && x[col] === id)
       const t = l && mouvementsParId.get(l.transaction_id)
       return t ? { date: t.date, compte: comptesParId.get(t.account_id)?.name ?? '' } : null
@@ -79,7 +84,7 @@ export function useDonneesGestion(g: G, aujourdhui: DateISO) {
       aEncaisser: aEncaisser(g.factures),
       manquants: depensesSansJustificatif(g.costs, g.receipts),
     }
-  }, [g.comptes, g.factures, g.mouvements, g.invoiceSales, g.sales, g.payments, g.liensActifs, g.costs, g.liensParMouvement, g.liens, g.receipts, aujourdhui])
+  }, [g.comptes, g.factures, g.mouvements, g.invoiceSales, g.sales, g.payments, g.liensActifs, g.costs, g.liensParMouvement, g.liens, g.receipts, g.depots, g.especesParVente, aujourdhui])
 }
 
 export type DonneesGestion = ReturnType<typeof useDonneesGestion>

@@ -1,5 +1,5 @@
 // Présentation des exports à l'écran : titre, description, icône.
-import { CalendarRange, ClipboardList, Contact, Flower2, ListOrdered, Sprout, TrendingDown, Wallet } from 'lucide-react'
+import { Banknote, CalendarRange, ClipboardList, Contact, Flower2, ListOrdered, Sprout, TrendingDown, Wallet } from 'lucide-react'
 import type { CleExport } from '@/lib/domain/exports'
 
 export interface FicheExport {
@@ -27,6 +27,11 @@ export const FICHES: Record<CleExport, FicheExport> = {
     titre: 'Journal de caisse',
     description: 'Une ligne par fin de marché : lieu, encaissé par moyen de paiement (espèces, Wero, chèque, autre), total TTC, HT et TVA par taux, fond de caisse, espèces comptées, écart et retrait.',
     icone: <Wallet className={ic} />, unite: ['fin de marché', 'fins de marché'],
+  },
+  'registre-especes': {
+    titre: 'Dépôts et mouvements d’espèces',
+    description: 'Une ligne par opération sur les espèces : retrait de chaque fin de marché (et date du dépôt qui le couvre), apports et sorties de caisse, dépôts en banque avec les retraits couverts et l’écart.',
+    icone: <Banknote className={ic} />, unite: ['opération', 'opérations'],
   },
   recoltes: {
     titre: 'Récoltes',

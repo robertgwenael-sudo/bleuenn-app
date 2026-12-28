@@ -28,6 +28,7 @@ import {
 } from './types'
 import { montantLigne, tigesLigne, totalVente, totauxLignes, tigesVente } from './ventes'
 import { lireSession, type SessionComplete } from './caisse'
+import { LIBELLES_OPERATION, registreEspeces, type DepotEspeces, type DepotRetrait, type MouvementCaisse, type SessionEspeces } from './especes'
 
 // ------------------------------------------------------------
 // Tableau typé → CSV
@@ -573,10 +574,50 @@ export function exportJournalDeCaisse(sessions: SessionComplete[]): Tableau {
 }
 
 // ------------------------------------------------------------
+// 8 bis. Registre des espèces (dépôts et mouvements de caisse, 018)
+// ------------------------------------------------------------
+const COLONNES_ESPECES: Colonne[] = [
+  { titre: 'Date', type: 'date' },
+  { titre: 'Opération', type: 'texte' },
+  { titre: 'Libellé', type: 'texte' },
+  { titre: 'Caisse : apport ou sortie (€)', type: 'montant' },
+  { titre: 'Retiré de la caisse (€)', type: 'montant' },
+  { titre: 'Déposé en banque (€)', type: 'montant' },
+  { titre: 'Retraits couverts (€)', type: 'montant' },
+  { titre: 'Écart de dépôt (€)', type: 'montant' },
+  { titre: 'Déposé le', type: 'date' },
+  { titre: 'Notes', type: 'texte' },
+]
+
+export interface DonneesEspeces {
+  /** Toutes les fins de marché de la ferme (un dépôt de la période peut couvrir un marché antérieur). */
+  sessions: (SessionEspeces & { notes?: string | null })[]
+  depots: DepotEspeces[]
+  couvertures: DepotRetrait[]
+  mouvements: MouvementCaisse[]
+  du: DateISO
+  au: DateISO
+}
+
+/**
+ * Une ligne par opération sur les espèces de la période, bornes comprises :
+ * retrait de chaque fin de marché comptée (et date du dépôt qui le couvre,
+ * vide = pas encore déposé), apports et sorties de caisse, dépôts en banque
+ * (retraits couverts et écart). Les montants viennent des centimes du domaine.
+ */
+export function exportRegistreEspeces(d: DonneesEspeces | undefined): Tableau {
+  if (!d) return { colonnes: COLONNES_ESPECES, lignes: [] }
+  const lignes = registreEspeces(d)
+    .filter(l => l.date >= d.du && l.date <= d.au)
+    .map(l => [l.date, LIBELLES_OPERATION[l.operation], texte(l.libelle), l.caisse, l.retire, l.depose, l.couvert, l.ecart, l.deposeLe, texte(l.notes)] as Cellule[])
+  return { colonnes: COLONNES_ESPECES, lignes }
+}
+
+// ------------------------------------------------------------
 // Catalogue des exports
 // ------------------------------------------------------------
 export type CleExport =
-  | 'ventes-detaillees' | 'ventes-mois-canal' | 'journal-de-caisse' | 'recoltes' | 'pertes' | 'commandes' | 'clients' | 'plan-de-culture'
+  | 'ventes-detaillees' | 'ventes-mois-canal' | 'journal-de-caisse' | 'registre-especes' | 'recoltes' | 'pertes' | 'commandes' | 'clients' | 'plan-de-culture'
 
 export interface DonneesExport {
   ventes: VenteExport[]
@@ -591,12 +632,15 @@ export interface DonneesExport {
   cultures: { id: string; name: string }[]
   /** Fins de marché de la période (017), avec encaissements et ventilation. Absent : export vide. */
   caisse?: SessionComplete[]
+  /** Dépôts et mouvements d'espèces (018). Absent : export vide. */
+  especes?: DonneesEspeces
 }
 
 export const EXPORTS: { cle: CleExport; construire: (d: DonneesExport) => Tableau }[] = [
   { cle: 'ventes-detaillees', construire: d => exportVentesDetaillees(d.ventes, d.clients) },
   { cle: 'ventes-mois-canal', construire: d => exportVentesParMoisEtCanal(d.ventes) },
   { cle: 'journal-de-caisse', construire: d => exportJournalDeCaisse(d.caisse ?? []) },
+  { cle: 'registre-especes', construire: d => exportRegistreEspeces(d.especes) },
   { cle: 'recoltes', construire: d => exportRecoltes(d.recoltes, d.plantations) },
   { cle: 'pertes', construire: d => exportPertes(d.pertes, d.plantations, d.cultures) },
   { cle: 'commandes', construire: d => exportCommandes(d.commandes, d.clients) },

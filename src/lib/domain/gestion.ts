@@ -369,7 +369,7 @@ export interface Cible {
 export interface Proposition { cible: Cible; score: number; ecart: number }
 
 /** Fenêtre de recherche, en jours, de part et d'autre du mouvement. */
-export const FENETRE_JOURS: Record<TypeCible, number> = { paiement: 7, vente: 7, depense: 30 }
+export const FENETRE_JOURS: Record<TypeCible, number> = { paiement: 7, vente: 7, depense: 30, depot: 7 }
 
 const motsSignificatifs = (s: string) => new Set(sansAccents(s).split(/[^a-z0-9]+/).filter(w => w.length >= 4))
 
@@ -383,7 +383,7 @@ export function scoreRapprochement(mvt: { date: DateISO; reste: Centimes; label:
   verifierCentimes(mvt.reste); verifierCentimes(c.montant)
   if (mvt.reste === 0 || c.montant !== mvt.reste) return null
   if (c.type === 'depense' && mvt.reste > 0) return null
-  if (c.type === 'vente' && mvt.reste < 0) return null
+  if ((c.type === 'vente' || c.type === 'depot') && mvt.reste < 0) return null
   const ecart = Math.abs(ecartJours(mvt.date, c.date))
   if (ecart > FENETRE_JOURS[c.type]) return null
   const base = c.type === 'depense' ? 90 - 2 * ecart : 100 - 6 * ecart
@@ -405,7 +405,7 @@ export function propositions(
   return out.sort((a, b) => b.score - a.score || a.ecart - b.ecart || a.cible.id.localeCompare(b.cible.id)).slice(0, max)
 }
 
-export type MatchCalcul = Pick<BankMatch, 'transaction_id' | 'kind' | 'cost_id' | 'payment_id' | 'sale_id' | 'amount' | 'annule_le'>
+export type MatchCalcul = Pick<BankMatch, 'transaction_id' | 'kind' | 'cost_id' | 'payment_id' | 'sale_id' | 'amount' | 'annule_le'> & Pick<Partial<BankMatch>, 'depot_id'>
 
 export const actif = (m: Pick<BankMatch, 'annule_le'>) => m.annule_le === null
 
@@ -416,15 +416,39 @@ export function resteARapprocher(montant: Centimes, liens: Pick<BankMatch, 'amou
   return montant - couvert
 }
 
-/** Clés `type:id` des pièces déjà rapprochées (liens actifs). */
+/**
+ * Clés `type:id` des pièces déjà rapprochées (liens actifs). Les ventes n'y
+ * figurent pas : depuis 018, une vente se rapproche de plusieurs mouvements
+ * (Wero, remise de chèques) jusqu'à épuisement de son reste (`resteVente`).
+ */
 export function piecesRapprochees(liens: MatchCalcul[]): Set<string> {
   const s = new Set<string>()
   for (const l of liens.filter(actif)) {
     if (l.cost_id) s.add(`depense:${l.cost_id}`)
     if (l.payment_id) s.add(`paiement:${l.payment_id}`)
-    if (l.sale_id) s.add(`vente:${l.sale_id}`)
+    if (l.depot_id) s.add(`depot:${l.depot_id}`)
   }
   return s
+}
+
+/**
+ * Ce qui arrive en banque pour une vente (018) : son encaissé TTC, MOINS les
+ * espèces pour une vente de fin de marché (`especesCaisse` non null) : elles
+ * arrivent par le dépôt d'espèces, qui se rapproche à part. Null : TVA non
+ * calculable (encaissé inconnu).
+ */
+export function encaisseBancaire(v: { total: EurosNumeric; total_ttc?: EurosNumeric | null }, especesCaisse: Centimes | null): Centimes | null {
+  const e = encaisseVente(v)
+  if (e === null) return null
+  if (especesCaisse === null) return e
+  verifierCentimes(especesCaisse)
+  return Math.max(0, e - especesCaisse)
+}
+
+/** Reste à rapprocher d'une vente : encaissé bancaire − liens actifs sur cette vente. */
+export function resteVente(encaisse: Centimes, saleId: string, liens: Pick<BankMatch, 'sale_id' | 'amount' | 'annule_le'>[]): Centimes {
+  verifierCentimes(encaisse)
+  return encaisse - liens.filter(l => actif(l) && l.sale_id === saleId).reduce((s, l) => s + eurosEnCentimes(l.amount), 0)
 }
 
 export const LIBELLES_HORS_FACTURE: Record<HorsFactureCategorie, string> = {
@@ -839,7 +863,7 @@ export const COLONNES_MOUVEMENTS: Colonne[] = [
 ]
 
 export const LIBELLES_TYPE_RAPPROCHEMENT: Record<BankMatchKind, string> = {
-  depense: 'Dépense', paiement: 'Paiement de facture', vente: 'Vente', hors_facture: 'Hors facture',
+  depense: 'Dépense', paiement: 'Paiement de facture', vente: 'Vente', hors_facture: 'Hors facture', depot: 'Dépôt d’espèces',
 }
 
 export function exportMouvementsRapproches(

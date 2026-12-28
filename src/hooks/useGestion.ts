@@ -20,6 +20,7 @@ import {
   type DateISO, type HorsFactureCategorie, type InvoiceSale, type InvoiceStatusRow, type Payment, type Receipt, type ReceiptPage, type Sale,
 } from '@/lib/domain'
 import { actif, empreinte, type MappageReleve, type MouvementAImporter } from '@/lib/domain/gestion'
+import type { DepotEspeces } from '@/lib/domain/especes'
 
 type Erreur = { message: string; code?: string } | null
 type Res<T> = { data: T | null; error: Erreur }
@@ -73,6 +74,9 @@ export function useGestion(ctx: GestionCtx) {
   const [factures, setFactures] = useState<InvoiceStatusRow[]>([])
   const [receipts, setReceipts] = useState<Receipt[]>([])
   const [pages, setPages] = useState<ReceiptPage[]>([])
+  // 018 : dépôts d'espèces (pièces rapprochables) et espèces des ventes de fin de marché
+  const [depots, setDepots] = useState<DepotEspeces[]>([])
+  const [especesParVente, setEspecesParVente] = useState<Map<string, number>>(new Map())
   const [loading, setLoading] = useState(true)
   const [erreur, setErreur] = useState<string | null>(null)
 
@@ -80,7 +84,7 @@ export function useGestion(ctx: GestionCtx) {
     if (!farmId) { setLoading(false); return }
     const ids = cleSaisons ? cleSaisons.split(',') : []
     try {
-      const [a, im, t, m, c, s, is, p, f, r, pg] = await Promise.all([
+      const [a, im, t, m, c, s, is, p, f, r, pg, de, sc, en] = await Promise.all([
         supabase.from('bank_accounts').select('*').eq('farm_id', farmId).order('created_at'),
         supabase.from('bank_imports').select('*').eq('farm_id', farmId).order('created_at', { ascending: false }),
         supabase.from('bank_transactions').select('*').eq('farm_id', farmId).order('date', { ascending: false }).order('created_at', { ascending: false }),
@@ -92,6 +96,9 @@ export function useGestion(ctx: GestionCtx) {
         supabase.from('invoices_status').select('*').eq('farm_id', farmId),
         supabase.from('receipts').select('*').eq('farm_id', farmId),
         supabase.from('receipt_pages').select('*').eq('farm_id', farmId).order('page'),
+        supabase.from('depots_especes').select('*').eq('farm_id', farmId).order('date', { ascending: false }),
+        supabase.from('sessions_caisse').select('id, sale_id').eq('farm_id', farmId),
+        supabase.from('encaissements').select('session_id, montant').eq('farm_id', farmId).eq('mode', 'especes'),
       ])
       setComptes(ok<BankAccount[]>(a as Res<BankAccount[]>, 'lecture des comptes') ?? [])
       setImports(ok<BankImport[]>(im as Res<BankImport[]>, 'lecture des imports') ?? [])
@@ -104,6 +111,13 @@ export function useGestion(ctx: GestionCtx) {
       setFactures(ok<InvoiceStatusRow[]>(f as Res<InvoiceStatusRow[]>, 'lecture des factures') ?? [])
       setReceipts(ok<Receipt[]>(r as Res<Receipt[]>, 'lecture des justificatifs') ?? [])
       setPages(ok<ReceiptPage[]>(pg as Res<ReceiptPage[]>, 'lecture des pages de justificatifs') ?? [])
+      setDepots(ok<DepotEspeces[]>(de as Res<DepotEspeces[]>, 'lecture des dépôts d’espèces') ?? [])
+      // Vente de fin de marché → espèces encaissées (0 si aucune) : elles arrivent en banque par le dépôt
+      const sessions = ok<{ id: string; sale_id: string }[]>(sc as Res<{ id: string; sale_id: string }[]>, 'lecture des fins de marché') ?? []
+      const especes = ok<{ session_id: string; montant: number | string }[]>(en as Res<{ session_id: string; montant: number | string }[]>, 'lecture des encaissements en espèces') ?? []
+      const parSession = new Map<string, number>()
+      for (const e of especes) parSession.set(e.session_id, (parSession.get(e.session_id) ?? 0) + eurosEnCentimes(e.montant))
+      setEspecesParVente(new Map(sessions.map(x => [x.sale_id, parSession.get(x.id) ?? 0])))
       setErreur(null)
     } catch (e) {
       setErreur(e instanceof Error ? e.message : String(e))
@@ -182,7 +196,7 @@ export function useGestion(ctx: GestionCtx) {
 
   // ─── Rapprochement ───────────────────────────────────────
   const rapprocher = useCallback(async (
-    t: BankTransaction, cible: { kind: 'depense' | 'paiement' | 'vente'; id: string } | { kind: 'hors_facture'; categorie: HorsFactureCategorie; libelle: string },
+    t: BankTransaction, cible: { kind: 'depense' | 'paiement' | 'vente' | 'depot'; id: string } | { kind: 'hors_facture'; categorie: HorsFactureCategorie; libelle: string },
     montantCentimes: number, message = 'Mouvement rapproché',
   ): Promise<boolean> => {
     try {
@@ -191,6 +205,7 @@ export function useGestion(ctx: GestionCtx) {
         cost_id: cible.kind === 'depense' ? cible.id : null,
         payment_id: cible.kind === 'paiement' ? cible.id : null,
         sale_id: cible.kind === 'vente' ? cible.id : null,
+        ...(cible.kind === 'depot' ? { depot_id: cible.id } : {}),
         categorie: cible.kind === 'hors_facture' ? cible.categorie : null,
         libelle: cible.kind === 'hors_facture' ? cible.libelle.trim() || null : null,
       }) as Res<unknown>, 'rapprochement')
@@ -243,7 +258,7 @@ export function useGestion(ctx: GestionCtx) {
 
   return {
     loading, erreur, farmId, comptes, imports, mouvements, liens, liensActifs, liensParMouvement,
-    costs, sales, invoiceSales, payments, factures, receipts, pages,
+    costs, sales, invoiceSales, payments, factures, receipts, pages, depots, especesParVente,
     creerCompte, majCompte, importer, saisirMouvement, rapprocher, defaire, creerDepenseRapprochee, telechargerPage, reload: load,
   }
 }

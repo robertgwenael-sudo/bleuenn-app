@@ -60,7 +60,9 @@ d'abord pour la saisie au champ.
    suppression de vente passent par les fonctions SQL de la migration 007 ; livraison
    avec facture par `livrer_et_facturer` (014) ; fin de marché (session de caisse,
    encaissements, ventilation TVA et vente) par `enregistrer_fin_de_marche` /
-   `supprimer_fin_de_marche` (017).
+   `supprimer_fin_de_marche` (017) ; dépôt d'espèces et retraits couverts par
+   `enregistrer_depot` / `supprimer_depot`, apports et sorties de caisse par
+   `enregistrer_mouvement_caisse` / `supprimer_mouvement_caisse` (018).
 6. **Migrations testées avant application** : rejouer la migration et des
    scénarios (owner, membre, compte étranger, anonyme) dans une transaction
    terminée par `raise exception` puis `rollback`, et n'appliquer qu'ensuite.
@@ -78,7 +80,8 @@ d'abord pour la saisie au champ.
                       données par domaine dans seeds/
     src/lib/mcp/      serveur MCP distant (/api/mcp, outils, auth OAuth Supabase, voir docs/mcp.md) :
                       client Supabase au jeton de l'utilisatrice, jamais service_role
-    supabase/migrations/  001 → 017 appliquées en production
+    supabase/migrations/  001 → 017 appliquées en production ; 018 (dépôts d'espèces) à appliquer
+                      AVANT de déployer le code qui la lit (Fin de marché, Gestion, Exports)
 
 ## Commandes
 
@@ -140,5 +143,19 @@ rejet définitif visible. Les appels Supabase ne sont jamais mis en cache.
   lieu, « Fin de marché », sans lignes) créée dans la même transaction, jamais facturable ;
   une seule caisse pour tous les marchés (validé) : fond au départ = fond laissé à la dernière
   fin de marché de la ferme, quel que soit le lieu ; écart = comptées − (fond + ventes espèces) ; retrait = comptées − fond laissé.
+- Espèces (018, onglet « Espèces » de Fin de marché) : trois places, dans la caisse (fond laissé
+  à la dernière fin de marché + apports − sorties depuis), retiré à déposer (retraits non couverts
+  par un dépôt), déposé en banque (somme des dépôts). Un dépôt couvre un ou plusieurs retraits
+  (au moins un, chacun couvert par un seul dépôt, datés au plus tard du jour du dépôt) ; son écart
+  (déposé − retraits couverts) est montré et conservé, il ne reporte rien sur les retraits suivants.
+  Fin de marché déposée : retrait et date figés, suppression refusée tant qu'elle est dans un dépôt.
+  Fond au départ proposé = fond laissé + apports − sorties datés après cette fin de marché et
+  jusqu'au jour du marché inclus (un mouvement du même jour qu'une fin de marché compte pour
+  elle). Une sortie de caisse n'est pas une dépense : la dépense se saisit à part.
+- Rapprochement des espèces (018) : le versement en banque se rapproche du DÉPÔT (`bank_matches`
+  kind `depot`), jamais de la vente ni d'une recette hors facture (sinon compté deux fois). Une
+  vente de fin de marché ne se rapproche que de sa part hors espèces (Wero, chèque, autre), et une
+  vente peut se rapprocher de plusieurs mouvements (somme ≤ reste). Le dépôt est un mouvement de
+  fonds : la recette reste la vente du marché, comptée à sa date pour son TTC.
 - Rentabilité : frais généraux répartis au prorata surface × jours (ou CA) ; un seul
   taux horaire, vide = temps « non calculable » ; €/heure sur la marge hors temps.

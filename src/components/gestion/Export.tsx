@@ -65,6 +65,7 @@ export function Export({ g, d, aujourdhui }: { g: G; d: DonneesGestion; aujourdh
       if (l.kind === 'paiement') { const p = g.payments.find(x => x.id === l.payment_id); return p ? `${d.facturesParId.get(p.invoice_id)?.numero ?? ''} ${d.facturesParId.get(p.invoice_id)?.client_nom ?? ''}`.trim() : '' }
       if (l.kind === 'depense') { const c = g.costs.find(x => x.id === l.cost_id); return c ? `${c.supplier ?? ''} ${c.date}`.trim() : '' }
       if (l.kind === 'vente') { const v = g.sales.find(x => x.id === l.sale_id); return v ? `${v.channel} ${v.client ?? ''} ${v.date}`.trim() : '' }
+      if (l.kind === 'depot') { const dp = g.depots.find(x => x.id === l.depot_id); return dp ? `Dépôt d’espèces ${dp.date}${dp.notes ? ` ${dp.notes}` : ''}` : '' }
       return l.libelle ?? l.categorie ?? ''
     }
     const tMouvements = exportMouvementsRapproches(lignesMvt)

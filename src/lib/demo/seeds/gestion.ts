@@ -25,7 +25,7 @@ export const DEFAULTS_GESTION: Record<string, Row> = {
   bank_accounts: { kind: 'banque', solde_initial: null, date_solde_initial: null, csv_mapping: null, archived_at: null },
   bank_imports: { date_min: null, date_max: null },
   bank_transactions: { import_id: null },
-  bank_matches: { cost_id: null, payment_id: null, sale_id: null, categorie: null, libelle: null, annule_le: null, annule_par: null },
+  bank_matches: { cost_id: null, payment_id: null, sale_id: null, depot_id: null, categorie: null, libelle: null, annule_le: null, annule_par: null },
 }
 
 const uid = (p: string, n: number) => `${p}-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -87,12 +87,14 @@ export function seed_gestion(db: DemoDb & Record<string, any[]>): void {
   const pLeon = paiement('VIR PF LEON')
   const facturees = ventesFacturees(x.invoice_sales as any)
   const marches = x.sales
-    .filter(s => s.channel === 'Marché' && s.date >= '2026-08-15' && s.date <= jour && !facturees.has(s.id) && (encaisseVente(s as { total: number; total_ttc?: number | null }) ?? 0) > 0)
+    // 018 : hors fins de marché, dont les espèces arrivent par un dépôt (rapproché plus bas)
+    .filter(s => s.channel === 'Marché' && s.date >= '2026-08-15' && s.date <= jour && !facturees.has(s.id) && (encaisseVente(s as { total: number; total_ttc?: number | null }) ?? 0) > 0
+      && !(x.sessions_caisse ?? []).some(c => c.sale_id === s.id))
     .sort((a, b) => a.date.localeCompare(b.date)).slice(-3)
 
   // ─── Relevé du compte courant (import CSV) ───
   // [date, libellé, montant €, rapprochement]
-  type R = ['c', Row] | ['p', Row] | ['h', string, string] | null
+  type R = ['c', Row] | ['p', Row] | ['d', Row] | ['h', string, string] | null
   const releve: [string, string, number, R][] = [
     ['2026-09-02', 'PRLV SEPA MSA COTISATIONS', -312.00, null],
     ['2026-09-05', 'CB AGRI BRETAGNE LANDERNEAU', -23.40, null],
@@ -121,6 +123,8 @@ export function seed_gestion(db: DemoDb & Record<string, any[]>): void {
   ]
   // Remises d'espèces des marchés (ventes de marché récentes)
   marches.forEach((s, i) => releve.push([ajouterJours(s.date, 2), `VERSEMENT ESPECES AGENCE LANDERNEAU ${i + 1}`, centimesEnEuros(encaisseVente(s as { total: number; total_ttc?: number | null })!), i < 2 ? ['c', { ...s, __vente: true }] : null]))
+  // 018 : dépôt des espèces des fins de marché, rapproché du dépôt (pas des ventes)
+  for (const dp of x.depots_especes ?? []) releve.push([ajouterJours(dp.date, 1), 'VERSEMENT ESPECES AGENCE LANDERNEAU', Number(dp.montant), ['d', dp]])
   releve.sort((a, b) => a[0].localeCompare(b[0]))
 
   const ID_IMPORT = uid('53000000', 1)
@@ -139,11 +143,12 @@ export function seed_gestion(db: DemoDb & Record<string, any[]>): void {
     x.bank_transactions.push({ id, farm_id: F, account_id: ID_COMPTE, import_id: ID_IMPORT, date, label, amount: centimesEnEuros(c),
       empreinte: `${cle}|${rang}`, created_by: DEMO_USER_ID, created_at: cree(jour) })
     if (!r) continue
-    const m: Row = { id: uid('55000000', n), farm_id: F, transaction_id: id, amount: centimesEnEuros(c), cost_id: null, payment_id: null, sale_id: null,
+    const m: Row = { id: uid('55000000', n), farm_id: F, transaction_id: id, amount: centimesEnEuros(c), cost_id: null, payment_id: null, sale_id: null, depot_id: null,
       categorie: null, libelle: null, annule_le: null, annule_par: null, created_by: DEMO_USER_ID, created_at: cree(jour) }
     if (r[0] === 'c' && r[1].__vente) Object.assign(m, { kind: 'vente', sale_id: r[1].id })
     else if (r[0] === 'c') Object.assign(m, { kind: 'depense', cost_id: r[1].id })
     else if (r[0] === 'p') Object.assign(m, { kind: 'paiement', payment_id: r[1].id })
+    else if (r[0] === 'd') Object.assign(m, { kind: 'depot', depot_id: r[1].id })
     else Object.assign(m, { kind: 'hors_facture', categorie: r[1], libelle: r[2] })
     x.bank_matches.push(m)
   }
@@ -236,8 +241,10 @@ export function gestionAvantEcriture(d: Record<string, Row[]>, t: string, row: R
     if (Math.sign(m) !== Math.sign(mt)) return err('Le rapprochement doit être de même sens que le mouvement')
     const couvert = d.bank_matches.filter(x => x.transaction_id === tx.id && !x.annule_le).reduce((s, x) => s + Math.abs(eurosEnCentimes(x.amount)), 0)
     if (couvert + Math.abs(m) > Math.abs(mt)) return err(`Rapprochement supérieur au reste du mouvement (reste ${centimesEnEuros(Math.abs(mt) - couvert)} €)`)
+    // 018 : une vente peut se rapprocher de plusieurs mouvements (somme bornée plus bas) ; un dépôt d'un seul
     const actifSur = (k: string) => row[k] && d.bank_matches.some(x => !x.annule_le && x[k] === row[k])
-    if (actifSur('cost_id') || actifSur('payment_id') || actifSur('sale_id')) return err('duplicate key value violates unique constraint (pièce déjà rapprochée)', '23505')
+    if (actifSur('cost_id') || actifSur('payment_id') || actifSur('depot_id')) return err('duplicate key value violates unique constraint (pièce déjà rapprochée)', '23505')
+    if (row.kind !== 'depot' && row.depot_id) return err('new row for relation "bank_matches" violates check constraint "bank_matches_check"', '23514')
     let montant: number | null = null
     if (row.kind === 'depense') {
       const c = d.costs.find(x => x.id === row.cost_id && x.farm_id === tx.farm_id)
@@ -254,8 +261,21 @@ export function gestionAvantEcriture(d: Record<string, Row[]>, t: string, row: R
       if (!s) return err(`Vente ${row.sale_id} hors de la ferme`)
       if (mt < 0) return err('Une vente se rapproche d’un crédit')
       // 014 : comparé à l'encaissé TTC de la vente
-      montant = encaisseVente(s as { total: number; total_ttc?: number | null })
-      if (montant === null) return err(`Vente ${row.sale_id} : TVA non calculable (catégorie manquante), montant encaissé inconnu`)
+      const ttc = encaisseVente(s as { total: number; total_ttc?: number | null })
+      if (ttc === null) return err(`Vente ${row.sale_id} : TVA non calculable (catégorie manquante), montant encaissé inconnu`)
+      // 018 : fin de marché, les espèces arrivent par le dépôt ; somme des liens actifs bornée par le reste
+      const session = (d.sessions_caisse ?? []).find(x => x.sale_id === s.id)
+      const especes = session ? (d.encaissements ?? []).filter(e => e.session_id === session.id && e.mode === 'especes').reduce((t, e) => t + eurosEnCentimes(e.montant), 0) : 0
+      const aRapprocher = ttc - especes
+      if (session && aRapprocher <= 0) return err('Fin de marché encaissée en espèces : rapprochez le dépôt en banque des espèces, pas la vente')
+      const deja = d.bank_matches.filter(x => !x.annule_le && x.sale_id === s.id).reduce((t, x) => t + eurosEnCentimes(x.amount), 0)
+      if (deja + m > aRapprocher) return err(`Rapprochement (${centimesEnEuros(m)} €) supérieur au reste à rapprocher de la vente (${centimesEnEuros(aRapprocher - deja)} €)`)
+    } else if (row.kind === 'depot') {
+      if (row.cost_id || row.payment_id || row.sale_id || row.categorie || !row.depot_id) return err('new row for relation "bank_matches" violates check constraint "bank_matches_check"', '23514')
+      const dp = (d.depots_especes ?? []).find(x => x.id === row.depot_id && x.farm_id === tx.farm_id)
+      if (!dp) return err(`Dépôt ${row.depot_id} hors de la ferme`)
+      if (mt < 0) return err('Un dépôt d’espèces se rapproche d’un crédit')
+      montant = eurosEnCentimes(dp.montant)
     } else if (!row.categorie) {
       return err('new row for relation "bank_matches" violates check constraint "bank_matches_check"', '23514')
     }

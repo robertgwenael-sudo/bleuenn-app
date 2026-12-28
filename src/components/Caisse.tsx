@@ -3,22 +3,27 @@
 // paiement, de la part « compositions » (TVA) et du fond de caisse, puis
 // historique modifiable et totaux du mois. Mobile d'abord : grosses zones
 // de saisie, clavier numérique, calculs en direct.
+// Onglet « Espèces » (018) : où est l'argent liquide, dépôts en banque,
+// apports et sorties de caisse. Le fond au départ proposé tient compte des
+// mouvements faits depuis la dernière fin de marché.
 import { useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { AlertTriangle, Banknote, Download, Pencil, RefreshCw, Store, Trash2, Wallet } from 'lucide-react'
 import {
-  analyserSaisie, fondReporte, formatEuros, formatSaisie, formatTaux, LIBELLES_MODE, lireMontantSaisi, lireSession,
+  analyserSaisie, eurosEnCentimes, fondPropose, formatEuros, formatSaisie, formatTaux, LIBELLES_MODE, lireMontantSaisi, lireSession,
   MODES_PAIEMENT, payloadFinDeMarche, saisieDepuisSession, sensEcart, totauxParMois,
   type Centimes, type ModePaiement, type SaisieFinDeMarche, type SaleChannel, type SessionComplete,
 } from '@/lib/domain'
 import { exportJournalDeCaisse, genererCsv, nomFichierExport } from '@/lib/domain/exports'
 import {
-  Badge, Button, Card, CardContent, CardHeader, EmptyState, Field, Input, Label, PageHeader, Select, Skeleton, Textarea, useConfirm,
+  Badge, Button, Card, CardContent, CardHeader, EmptyState, Field, Input, PageHeader, Select, Skeleton, Tabs, Textarea, useConfirm,
 } from '@/components/ui'
 import { cn } from '@/components/ui/cn'
 import { dejaAfficheeCaisse, useCaisse, type CtxCaisse } from '@/hooks/useCaisse'
 import { aujourdhuiParis, CANAUX, jourLivraison } from '@/components/commercial/commun'
 import { telechargerTexte } from '@/components/exports/telecharger'
+import { Montant } from '@/components/caisse/Montant'
+import { Especes } from '@/components/caisse/Especes'
 
 const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']
 const libelleMois = (m: string) => `${MOIS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`
@@ -34,28 +39,6 @@ const vide = (date: string): SaisieFinDeMarche => ({
 })
 
 type Champs = Omit<SaisieFinDeMarche, 'fond_debut' | 'fond_fin'>
-
-/** Champ montant : gros, clavier décimal, « € » à droite. */
-function Montant({ label, value, onChange, error, hint, grand, placeholder = '0,00', id }: {
-  label: React.ReactNode; value: string; onChange: (v: string) => void; error?: string; hint?: React.ReactNode; grand?: boolean
-  placeholder?: string; id: string
-}) {
-  const aide = error ? `${id}-err` : hint ? `${id}-hint` : undefined
-  return (
-    <div>
-      <Label htmlFor={id}>{label}</Label>
-      <div className="relative">
-        <Input id={id} inputMode="decimal" autoComplete="off" placeholder={placeholder} value={value}
-          aria-describedby={aide} aria-invalid={error ? true : undefined}
-          onChange={e => onChange(e.target.value)}
-          className={cn('num pr-9 text-right font-semibold', grand ? 'h-14 text-xl' : 'h-12 text-lg')} />
-        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-fg-subtle" aria-hidden>€</span>
-      </div>
-      {error && <p id={`${id}-err`} className="mt-1.5 text-xs font-medium text-danger">{error}</p>}
-      {!error && hint && <p id={`${id}-hint`} className="mt-1.5 text-xs text-fg-subtle">{hint}</p>}
-    </div>
-  )
-}
 
 function BadgeEcart({ ecart }: { ecart: Centimes | null }) {
   if (ecart === null) return <Badge tone="neutral">Non comptée</Badge>
@@ -81,9 +64,17 @@ export default function Caisse({ ctx, onNav }: { ctx: CtxCaisse; onNav?: (id: st
 
   const maj = (p: Partial<Champs>) => setChamps(c => ({ ...c, ...p }))
 
-  const reporte = useMemo(() => fondReporte(cx.sessions, champs.lieu, champs.date || today, enEdition),
-    [cx.sessions, champs.lieu, champs.date, today, enEdition])
-  const fondDebutEffectif = fondDebut ?? (reporte ? formatSaisie(reporte.montant) : '')
+  const [onglet, setOnglet] = useState<'fin' | 'especes'>('fin')
+  // 018 : fond laissé à la dernière fin de marché + apports − sorties faits depuis
+  const propose = useMemo(() => {
+    try { return fondPropose(cx.sessions, cx.mouvements, champs.lieu, champs.date || today, enEdition) }
+    catch (e) { console.error('[caisse] fond proposé', e); return null }
+  }, [cx.sessions, cx.mouvements, champs.lieu, champs.date, today, enEdition])
+  const reporte = propose?.base ?? null
+  const fondDebutEffectif = fondDebut ?? (propose && propose.montant >= 0 ? formatSaisie(propose.montant) : '')
+  // Fin de marché modifiée dont le retrait est déjà déposé : comptage et fond laissé figés (018)
+  const depotDeSession = useMemo(() => new Map(cx.couvertures.map(c => [c.session_id, cx.depots.find(d => d.id === c.depot_id)?.date ?? ''])), [cx.couvertures, cx.depots])
+  const deposeeLe = enEdition ? depotDeSession.get(enEdition) ?? null : null
   const comptees = lireMontantSaisi(champs.especes_comptees)
   const fondFinPropose = (() => {
     if (comptees === null || comptees === 'invalide') return ''
@@ -197,7 +188,13 @@ export default function Caisse({ ctx, onNav }: { ctx: CtxCaisse; onNav?: (id: st
         </Card>
       )}
 
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,460px)_minmax(0,1fr)] xl:items-start">
+      <Tabs label="Caisse" className="mb-6" value={onglet} onChange={setOnglet} options={[
+        { value: 'fin', label: 'Fin de marché', icon: <Wallet className="h-4 w-4" aria-hidden /> },
+        { value: 'especes', label: 'Espèces', icon: <Banknote className="h-4 w-4" aria-hidden /> },
+      ]} />
+
+      {onglet === 'especes' ? <div role="tabpanel" aria-label="Espèces"><Especes cx={cx} today={today} /></div> : (
+      <div role="tabpanel" aria-label="Fin de marché" className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,460px)_minmax(0,1fr)] xl:items-start">
         <Card ref={formRef} className="scroll-mt-24">
           <CardHeader title={titreForm} icon={<Wallet className="h-4 w-4" />} />
           <CardContent>
@@ -263,10 +260,30 @@ export default function Caisse({ ctx, onNav }: { ctx: CtxCaisse; onNav?: (id: st
                 <legend className="mb-2 text-sm font-semibold text-fg">Fond de caisse</legend>
                 <div className="grid grid-cols-2 gap-3">
                   <Montant id="caisse-fond-debut" label="Fond au départ" value={fondDebutEffectif} onChange={setFondDebut} error={err('fond_debut')}
-                    hint={fondDebut === null && reporte ? `Laissé le ${jourLivraison(reporte.date, today, false)}${reporte.autreLieu ? ` (${reporte.lieu})` : ''}` : undefined} />
-                  <Montant id="caisse-comptees" label="Espèces comptées à la fin" value={champs.especes_comptees}
+                    hint={fondDebut === null && reporte && !propose?.mouvements.length ? `Laissé le ${jourLivraison(reporte.date, today, false)}${reporte.autreLieu ? ` (${reporte.lieu})` : ''}` : undefined} />
+                  <Montant id="caisse-comptees" label="Espèces comptées à la fin" value={champs.especes_comptees} disabled={!!deposeeLe}
                     onChange={v => maj({ especes_comptees: v })} error={err('especes_comptees')} hint="Fond compris" />
                 </div>
+                {fondDebut === null && propose && (propose.mouvements.length > 0 || propose.nonComptees > 0 || propose.montant < 0) && (
+                  <div className="rounded-xl bg-surface-2 px-4 py-3 text-xs text-fg-muted" data-testid="rappel-fond">
+                    <p>
+                      <span className="font-semibold text-fg">Fond au départ proposé : {formatEuros(propose.montant)}</span>
+                      {', dont '}
+                      {[
+                        ...(propose.base ? [`${formatEuros(propose.base.montant)} laissés le ${jourLivraison(propose.base.date, today, false)}${propose.base.autreLieu ? ` (${propose.base.lieu})` : ''}`] : []),
+                        ...propose.mouvements.map(m => `${m.sens === 'apport' ? 'apport' : 'sortie'} du ${jourLivraison(m.date, today, false)} : ${m.sens === 'apport' ? '+' : '−'} ${formatEuros(eurosEnCentimes(m.montant))} (${m.libelle})`),
+                      ].join(', ')}
+                    </p>
+                    {propose.nonComptees > 0 && <p className="mt-1 text-warning">Une fin de marché depuis n’a pas de fond laissé : vérifiez le fond.</p>}
+                    {propose.montant < 0 && <p className="mt-1 text-danger">Plus de sorties que d’espèces en caisse : vérifiez les mouvements (onglet Espèces).</p>}
+                  </div>
+                )}
+                {deposeeLe !== null && (
+                  <p className="rounded-xl bg-surface-2 px-4 py-3 text-xs text-fg-muted">
+                    Retrait déposé en banque le {jourLivraison(deposeeLe, today, false)} : espèces comptées et fond laissé ne se modifient plus.
+                    Pour les corriger, retirez cette fin de marché du dépôt (onglet Espèces).
+                  </p>
+                )}
                 {deductible && (
                   <Button variant="ghost" size="sm" className="text-primary"
                     onClick={() => maj({ especes: formatSaisie((comptees as number) - (fondD as number)) })}>
@@ -283,7 +300,7 @@ export default function Caisse({ ctx, onNav }: { ctx: CtxCaisse; onNav?: (id: st
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
-                  <Montant id="caisse-fond-fin" label="Fond laissé pour la prochaine fois" value={fondFinEffectif} onChange={setFondFin} error={err('fond_fin')} />
+                  <Montant id="caisse-fond-fin" label="Fond laissé pour la prochaine fois" value={fondFinEffectif} onChange={setFondFin} error={err('fond_fin')} disabled={!!deposeeLe} />
                   <div>
                     <p className="mb-1.5 text-xs font-medium text-fg-muted">Retiré (dépôt en banque)</p>
                     <p className="num flex h-12 items-center justify-end rounded-lg bg-surface-2 px-3 text-lg font-semibold" data-testid="retrait">
@@ -370,7 +387,7 @@ export default function Caisse({ ctx, onNav }: { ctx: CtxCaisse; onNav?: (id: st
                           <span key={m}>{m === 'autre' && l.libelleAutre ? l.libelleAutre : LIBELLES_MODE[m]} {formatEuros(l.parMode[m])}</span>
                         ))}
                         {l.totaux.total_tva > 0 && <span>· HT {formatEuros(l.totaux.total_ht)}, TVA {formatEuros(l.totaux.total_tva)}</span>}
-                        {l.bilan.retrait !== null && <span>· retiré {formatEuros(l.bilan.retrait)}</span>}
+                        {l.bilan.retrait !== null && <span>· retiré {formatEuros(l.bilan.retrait)}{l.bilan.retrait > 0 ? (depotDeSession.has(s.id) ? `, déposé le ${jourLivraison(depotDeSession.get(s.id)!, today, false)}` : ', à déposer') : ''}</span>}
                       </p>
                     )}
                     {s.notes && <p className="mt-1 text-xs italic text-fg-muted">{s.notes}</p>}
@@ -389,6 +406,7 @@ export default function Caisse({ ctx, onNav }: { ctx: CtxCaisse; onNav?: (id: st
           </section>
         </div>
       </div>
+      )}
     </div>
   )
 }

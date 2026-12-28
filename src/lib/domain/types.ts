@@ -731,7 +731,8 @@ export interface BankTransaction {
   created_at: string
 }
 
-export type BankMatchKind = 'depense' | 'paiement' | 'vente' | 'hors_facture'
+/** 018 : « depot » = dépôt d'espèces en banque (depots_especes). */
+export type BankMatchKind = 'depense' | 'paiement' | 'vente' | 'hors_facture' | 'depot'
 
 /** Contrainte `bank_matches.categorie` (012), opérations hors facture. */
 export const HORS_FACTURE_CATEGORIES = [
@@ -748,6 +749,8 @@ export interface BankMatch {
   cost_id: string | null
   payment_id: string | null
   sale_id: string | null
+  /** 018 : dépôt d'espèces rapproché. Absent : base antérieure à 018. */
+  depot_id?: string | null
   categorie: HorsFactureCategorie | null
   libelle: string | null
   /** Part du mouvement couverte, même signe que le mouvement. */

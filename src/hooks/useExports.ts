@@ -19,6 +19,7 @@ import type {
 } from '@/lib/domain/exports'
 import type { CaisseTva, Encaissement, OrderLine, Sale, SaleLine, Order, SessionCaisse } from '@/lib/domain'
 import { avecDatesDeRecolte } from '@/lib/domain/cultures'
+import type { DepotEspeces, DepotRetrait, MouvementCaisse, SessionEspeces } from '@/lib/domain/especes'
 
 export interface PeriodeChargement {
   farmId: string | null
@@ -88,7 +89,7 @@ export function useExports(p: PeriodeChargement) {
       }
 
       const vide = ids.length === 0
-      const [ventes, lignesVente, commandes, lignesCommande, recoltes, pertes, plantations, clients, cultures, sessions, encaissements, ventilation] = await Promise.all([
+      const [ventes, lignesVente, commandes, lignesCommande, recoltes, pertes, plantations, clients, cultures, sessions, encaissements, ventilation, toutesSessions, depots, couvertures, mouvementsCaisse] = await Promise.all([
         vide ? [] : toutLire<Sale>(filtre('sales', 'date'), 'lecture des ventes'),
         vide ? [] : toutLire<SaleLine>(filtre('sale_lines', null), 'lecture des lignes de vente'),
         vide ? [] : toutLire<Order>(filtre('orders', 'delivery_date'), 'lecture des commandes'),
@@ -107,6 +108,21 @@ export function useExports(p: PeriodeChargement) {
         vide ? [] : toutLire<SessionCaisse>(filtre('sessions_caisse', 'date'), 'lecture des fins de marché'),
         toutLire<Encaissement>(() => supabase.from('encaissements').select('*').eq('farm_id', farmId), 'lecture des encaissements'),
         toutLire<CaisseTva>(() => supabase.from('caisse_tva').select('*').eq('farm_id', farmId), 'lecture de la ventilation TVA de caisse'),
+        // 018 : espèces, par dates (une seule caisse, toutes saisons) : toutes les fins de marché de la
+        // ferme, car un dépôt de la période peut couvrir un marché antérieur
+        toutLire<SessionEspeces & { notes: string | null }>(() => supabase.from('sessions_caisse').select('id, date, lieu, especes_comptees, fond_fin, created_at, notes').eq('farm_id', farmId), 'lecture des fins de marché (espèces)'),
+        toutLire<DepotEspeces>(() => supabase.from('depots_especes').select('*').eq('farm_id', farmId), 'lecture des dépôts d’espèces'),
+        // depot_retraits n'a pas de colonne id : lecture par pages triées sur session_id (unique)
+        (async () => {
+          const out: DepotRetrait[] = []
+          for (let debut = 0; ; debut += PAGE) {
+            const r = await supabase.from('depot_retraits').select('*').eq('farm_id', farmId).order('session_id').range(debut, debut + PAGE - 1)
+            const rows = ok<DepotRetrait[]>(r as Res<DepotRetrait[]>, 'lecture des retraits déposés') ?? []
+            out.push(...rows)
+            if (rows.length < PAGE) return out
+          }
+        })(),
+        toutLire<MouvementCaisse>(() => supabase.from('mouvements_caisse').select('*').eq('farm_id', farmId), 'lecture des mouvements de caisse'),
       ])
       if (n !== demande.current) return
 
@@ -134,6 +150,7 @@ export function useExports(p: PeriodeChargement) {
           encaissements: encaissements.filter(e => e.session_id === x.id),
           tva: ventilation.filter(t => t.session_id === x.id),
         })),
+        especes: { sessions: toutesSessions, depots, couvertures, mouvements: mouvementsCaisse, du, au },
       })
       setErreur(null)
     } catch (e) {

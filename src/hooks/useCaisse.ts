@@ -3,6 +3,10 @@
 // et leur ventilation TVA, taux et régime de TVA de la ferme, lieux déjà
 // utilisés. Écritures par les fonctions SQL enregistrer_fin_de_marche et
 // supprimer_fin_de_marche (atomiques : la vente suit).
+// Espèces (018) : dépôts en banque, retraits couverts, mouvements de caisse,
+// et liens de rapprochement des dépôts (lecture seule, pour l'affichage).
+// Écritures par enregistrer_depot, supprimer_depot, enregistrer_mouvement_caisse,
+// supprimer_mouvement_caisse.
 // Aucune erreur avalée : toast, console.error, puis l'erreur est relancée.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
@@ -10,6 +14,7 @@ import { createClient } from '@/lib/supabase'
 import {
   lieuxConnus, type CaisseTva, type Encaissement, type SessionCaisse, type SessionComplete, type TauxCaisse, type VatRate,
 } from '@/lib/domain'
+import type { DepotEspeces, DepotRetrait, MouvementCaisse } from '@/lib/domain/especes'
 
 type Res<T> = { data: T | null; error: { message: string; code?: string } | null }
 
@@ -41,6 +46,11 @@ export function useCaisse(ctx: CtxCaisse) {
   const [taux, setTaux] = useState<VatRate[]>([])
   const [assujettie, setAssujettie] = useState(false)
   const [lieuxVentes, setLieuxVentes] = useState<{ lieu: string | null; date: string }[]>([])
+  const [depots, setDepots] = useState<DepotEspeces[]>([])
+  const [couvertures, setCouvertures] = useState<DepotRetrait[]>([])
+  const [mouvements, setMouvements] = useState<MouvementCaisse[]>([])
+  /** Dépôt → date du mouvement bancaire rapproché (lien actif). */
+  const [depotsRapproches, setDepotsRapproches] = useState<Map<string, string>>(new Map())
   const [loading, setLoading] = useState(true)
   const [erreur, setErreur] = useState<string | null>(null)
 
@@ -67,7 +77,7 @@ export function useCaisse(ctx: CtxCaisse) {
           if (rows.length < PAGE) return out
         }
       }
-      const [s, e, t, r, b, v] = await Promise.all([
+      const [s, e, t, r, b, v, de, dr, mc, bm] = await Promise.all([
         toutLire<SessionCaisse>(() => supabase.from('sessions_caisse').select('*').eq('farm_id', farmId).order('date', { ascending: false }).order('created_at', { ascending: false }).order('id'), 'lecture des fins de marché'),
         toutLire<Encaissement>(() => supabase.from('encaissements').select('*').eq('farm_id', farmId).order('id'), 'lecture des encaissements'),
         toutLire<CaisseTva>(() => supabase.from('caisse_tva').select('*').eq('farm_id', farmId).order('id'), 'lecture de la ventilation TVA'),
@@ -75,7 +85,22 @@ export function useCaisse(ctx: CtxCaisse) {
         supabase.from('farm_billing').select('assujettie_tva').eq('farm_id', farmId).maybeSingle(),
         // Lieux des ventes au marché déjà saisies (avant la fin de marché), pour la liste de choix
         supabase.from('sales').select('client, date').eq('channel', 'Marché').order('date', { ascending: false }).limit(500),
+        // 018 : espèces
+        toutLire<DepotEspeces>(() => supabase.from('depots_especes').select('*').eq('farm_id', farmId).order('date', { ascending: false }).order('id'), 'lecture des dépôts d’espèces'),
+        toutLire<DepotRetrait>(() => supabase.from('depot_retraits').select('*').eq('farm_id', farmId).order('session_id'), 'lecture des retraits déposés'),
+        toutLire<MouvementCaisse>(() => supabase.from('mouvements_caisse').select('*').eq('farm_id', farmId).order('date', { ascending: false }).order('id'), 'lecture des mouvements de caisse'),
+        toutLire<{ depot_id: string | null; transaction_id: string; annule_le: string | null }>(() => supabase.from('bank_matches').select('depot_id, transaction_id, annule_le').eq('farm_id', farmId).eq('kind', 'depot').order('id'), 'lecture des rapprochements de dépôts'),
       ])
+      setDepots(de)
+      setCouvertures(dr)
+      setMouvements(mc)
+      const actifs = bm.filter(l => l.depot_id && !l.annule_le)
+      let datesTx = new Map<string, string>()
+      if (actifs.length) {
+        const tx = ok<{ id: string; date: string }[]>(await supabase.from('bank_transactions').select('id, date').in('id', actifs.map(l => l.transaction_id)) as Res<{ id: string; date: string }[]>, 'lecture des versements rapprochés') ?? []
+        datesTx = new Map(tx.map(x => [x.id, x.date]))
+      }
+      setDepotsRapproches(new Map(actifs.map(l => [l.depot_id as string, datesTx.get(l.transaction_id) ?? ''])))
       setTaux(ok<VatRate[]>(r as Res<VatRate[]>, 'lecture des taux de TVA') ?? [])
       setAssujettie(!!ok<{ assujettie_tva: boolean } | null>(b as Res<{ assujettie_tva: boolean }>, 'lecture du régime de TVA')?.assujettie_tva)
       const ventes = ok<{ client: string | null; date: string }[]>(v as Res<{ client: string | null; date: string }[]>, 'lecture des lieux de vente') ?? []
@@ -131,5 +156,18 @@ export function useCaisse(ctx: CtxCaisse) {
     await load()
   }
 
-  return { farmId, sessions, taux, tauxCaisse, assujettie, lieux, loading: loading && !!farmId, erreur, reload: load, enregistrer, supprimer }
+  const appel = async <T,>(fn: string, args: Record<string, unknown>, contexte: string): Promise<T> => {
+    const r = ok<T>(await supabase.rpc(fn, args) as Res<T>, contexte)
+    await load()
+    return r
+  }
+  const enregistrerDepot = (p: Record<string, unknown>) => appel<string>('enregistrer_depot', { p }, 'enregistrement du dépôt')
+  const supprimerDepot = (id: string) => appel<null>('supprimer_depot', { p_id: id }, 'suppression du dépôt')
+  const enregistrerMouvement = (p: Record<string, unknown>) => appel<string>('enregistrer_mouvement_caisse', { p }, 'enregistrement du mouvement de caisse')
+  const supprimerMouvement = (id: string) => appel<null>('supprimer_mouvement_caisse', { p_id: id }, 'suppression du mouvement de caisse')
+
+  return {
+    farmId, sessions, taux, tauxCaisse, assujettie, lieux, loading: loading && !!farmId, erreur, reload: load, enregistrer, supprimer,
+    depots, couvertures, mouvements, depotsRapproches, enregistrerDepot, supprimerDepot, enregistrerMouvement, supprimerMouvement,
+  }
 }

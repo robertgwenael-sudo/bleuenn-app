@@ -16,7 +16,7 @@ import { ImportReleve } from './ImportReleve'
 import type { DonneesGestion, MouvementVu } from './donnees'
 
 type G = ReturnType<typeof useGestion>
-const TYPE_CIBLE: Record<Cible['type'], string> = { depense: 'Dépense', paiement: 'Paiement', vente: 'Vente' }
+const TYPE_CIBLE: Record<Cible['type'], string> = { depense: 'Dépense', paiement: 'Paiement', vente: 'Vente', depot: 'Dépôt d’espèces' }
 
 function Montant({ c }: { c: number }) {
   return <span className={`num font-semibold ${c > 0 ? 'text-primary' : 'text-fg'}`}>{c > 0 ? '+' : ''}{formatEuros(c)}</span>
@@ -49,6 +49,10 @@ export function Banque({ g, d, ctx, aujourdhui, versComptes }: { g: G; d: Donnee
       const p = g.payments.find(x => x.id === l.payment_id)
       const f = p && d.facturesParId.get(p.invoice_id)
       return p ? `${f?.numero ?? 'facture'}${f?.client_nom ? ` · ${f.client_nom}` : ''} · ${dateFr(p.date)}` : 'paiement'
+    }
+    if (l.kind === 'depot') {
+      const dp = g.depots.find(x => x.id === l.depot_id)
+      return dp ? `${euros(dp.montant)} déposés le ${dateFr(dp.date)}${dp.notes ? ` · ${dp.notes}` : ''}` : 'dépôt supprimé'
     }
     const v = g.sales.find(x => x.id === l.sale_id)
     return v ? `${v.channel}${v.client ? ` · ${v.client}` : ''} · ${dateFr(v.date)}` : 'vente supprimée'
@@ -269,6 +273,12 @@ function HorsFacture({ m, g, onClose }: { m: MouvementVu; g: G; onClose: () => v
       description={<>{m.t.label} · {dateFr(m.t.date)} · <strong className="num">{formatEuros(Math.abs(m.reste))}</strong></>}
       footer={<><Button variant="secondary" onClick={onClose}>Annuler</Button><Button onClick={save} loading={busy}>Enregistrer</Button></>}>
       <div className="space-y-3">
+        {credit && (
+          <p className="rounded-lg bg-surface-2 px-3 py-2 text-xs text-fg-muted">
+            Versement des espèces d’un marché ? Enregistrez le dépôt (Fin de marché, onglet Espèces) et rapprochez ce dépôt :
+            la vente du marché est déjà comptée dans l’encaissé, une recette hors facture la compterait deux fois.
+          </p>
+        )}
         <Field label="Nature" hint={HORS_FACTURE_RECETTES.has(categorie) ? 'Comptée dans l’encaissé.' : 'Mouvement de fonds : ni recette ni dépense.'}>
           <Select value={categorie} onChange={e => setCategorie(e.target.value as HorsFactureCategorie)}>
             {options.map(c => <option key={c} value={c}>{LIBELLES_HORS_FACTURE[c]}</option>)}
@@ -282,7 +292,7 @@ function HorsFacture({ m, g, onClose }: { m: MouvementVu; g: G; onClose: () => v
 
 function ChoisirPiece({ m, d, onClose, onValider }: { m: MouvementVu; d: DonneesGestion; onClose: () => void; onValider: (c: Cible) => Promise<void> }) {
   const choix = useMemo(() => d.cibles
-    .filter(c => !d.prises.has(`${c.type}:${c.id}`) && Math.sign(c.montant) === Math.sign(m.reste) && (c.type !== 'depense' || m.reste < 0) && (c.type !== 'vente' || m.reste > 0))
+    .filter(c => !d.prises.has(`${c.type}:${c.id}`) && Math.sign(c.montant) === Math.sign(m.reste) && (c.type !== 'depense' || m.reste < 0) && ((c.type !== 'vente' && c.type !== 'depot') || m.reste > 0))
     .sort((a, b) => Math.abs(Math.abs(a.montant) - Math.abs(m.reste)) - Math.abs(Math.abs(b.montant) - Math.abs(m.reste)) || b.date.localeCompare(a.date))
     .slice(0, 80), [d.cibles, d.prises, m.reste])
   const [id, setId] = useState('')

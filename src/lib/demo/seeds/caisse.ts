@@ -1,6 +1,7 @@
 import { type DemoDb, DEMO_USER_ID, SEASON_2026 } from '../data'
 import { centimesEnEuros, eurosEnCentimes, MODES_PAIEMENT, ventilerDepuisTtc } from '../../domain'
 import { TAUX_DEMO } from './tva'
+import { refusSessionDeposeeDemo } from './especes'
 
 // ============================================================
 // Fins de marché en mode démo (migration 017) : données d'exemple et
@@ -78,6 +79,8 @@ export function rpcCaisseDemo(fn: string, args: Row, ctx: CtxRpc): Res | null {
     if (!s || !fermesDe(db, me).has(s.farm_id)) return erreur('Fin de marché introuvable ou inaccessible', '42501')
     if ((db.bank_matches ?? []).some(m => m.sale_id === s.sale_id && !m.annule_le))
       return erreur('Vente rapprochée d’un mouvement bancaire : défaire le rapprochement d’abord')
+    const deposee = refusSessionDeposeeDemo(db, s, null)  // 018
+    if (deposee) return { data: null, error: deposee }
     db.sessions_caisse = db.sessions_caisse.filter(x => x.id !== s.id)
     db.encaissements = db.encaissements.filter(x => x.session_id !== s.id)
     db.caisse_tva = db.caisse_tva.filter(x => x.session_id !== s.id)
@@ -147,6 +150,13 @@ export function rpcCaisseDemo(fn: string, args: Row, ctx: CtxRpc): Res | null {
     }
     const somme = ventilation.reduce((x, t) => x + eurosEnCentimes(t.montant_ttc), 0)
     if (somme !== total) return erreur(`Ventilation TVA (${centimesEnEuros(somme)} €) différente du total encaissé (${centimesEnEuros(total)} €)`)
+  }
+
+  // 018 : fin de marché déposée en banque, retrait et date figés
+  if (existante) {
+    const deposee = refusSessionDeposeeDemo(db, existante, {
+      retrait: comptees === null || fondFin === null ? null : centimesEnEuros(comptees - fondFin), date })
+    if (deposee) return { data: null, error: deposee }
   }
 
   const notes = String(p.notes ?? '').trim() || null

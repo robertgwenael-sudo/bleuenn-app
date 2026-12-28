@@ -22,6 +22,7 @@ import { ligneSetTvaDemo, numeroCommandeDemo, venteSetTotauxDemo } from './seeds
 import { bornesSaisonDemo, refusSaisonEnDouble, repriseApresDuplication, rpcSaisonsDemo, type OutilsDemo } from './seeds/saisons'
 import { aujourdhuiParisISO } from '../types'
 import { lignesCaisseDemo, refusCaisseDemo, refusFactureCaisseDemo, rpcCaisseDemo, TABLES_CAISSE } from './seeds/caisse'
+import { lignesEspecesDemo, refusEspecesDemo, rpcEspecesDemo, TABLES_ESPECES } from './seeds/especes'
 import { calculerProduction, tauxDeLaFerme, type Calcul } from '../domain/production'
 import {
   DEFAULTS_GESTION, OBJETS_JUSTIFICATIFS_DEMO, TABLES_GESTION, filtreFermeGestion, gestionApresSuppression, gestionAvantEcriture,
@@ -339,6 +340,7 @@ function tableRows(table: string): Row[] {
     return d[table].filter((r: Row) => fermes.has(r.farm_id))
   }
   if (TABLES_CAISSE.has(table)) return lignesCaisseDemo(d, table, currentUser()?.id)  // policies 017
+  if (TABLES_ESPECES.has(table)) return lignesEspecesDemo(d, table, currentUser()?.id)  // policies 018
   if (!d[table]) throw new Error(`Table inconnue en mode démo : ${table}`)
   if (TABLES_GESTION.has(table)) return filtreFermeGestion(d, table, currentUser()?.id)  // policies 012
   if (TABLES_JOURNAL.has(table)) {
@@ -534,6 +536,8 @@ class DemoQuery implements PromiseLike<Result> {
         if (refus010) return { data: null, error: refus010 }
         const refus017 = refusCaisseDemo(d, t, 'insert', list)
         if (refus017) return { data: null, error: refus017 }
+        const refus018 = refusEspecesDemo(t)
+        if (refus018) return { data: null, error: refus018 }
         const inserted: Row[] = []
         // Une insertion multi-lignes est un seul ordre SQL : tout ou rien (013)
         const avant = (d[t] as Row[]).length
@@ -598,6 +602,8 @@ class DemoQuery implements PromiseLike<Result> {
         if (refus010) return { data: null, error: refus010 }
         const refus017 = refusCaisseDemo(d, t, 'upsert', list)
         if (refus017) return { data: null, error: refus017 }
+        const refus018 = refusEspecesDemo(t)
+        if (refus018) return { data: null, error: refus018 }
         const out: Row[] = []
         for (const v of list) {
           const hit = (d[t] as Row[]).find(r => this.conflict.every(c => v[c] != null && r[c] === v[c]))
@@ -614,6 +620,8 @@ class DemoQuery implements PromiseLike<Result> {
         if (refus010) return { data: null, error: refus010 }
         const refus017 = refusCaisseDemo(d, t, 'update', rows)
         if (refus017) return { data: null, error: refus017 }
+        const refus018 = refusEspecesDemo(t)
+        if (refus018) return { data: null, error: refus018 }
         // Migration 011 : statut, numéro, quantités reçues ne s'écrivent que par les fonctions
         if ((t === 'purchase_orders' && Object.keys(this.payload).some(k => !COLONNES_BON_CLIENT.has(k)))
           || (t === 'purchase_order_lines' && 'quantity_received' in this.payload))
@@ -673,6 +681,8 @@ class DemoQuery implements PromiseLike<Result> {
         if (refus012) return { data: null, error: refus012 }
         const refus017 = refusCaisseDemo(d, t, 'delete', rows)
         if (refus017) return { data: null, error: refus017 }
+        const refus018 = refusEspecesDemo(t)
+        if (refus018) return { data: null, error: refus018 }
         if (t === 'farm_vat_rates' || t === 'order_counters') return { data: null, error: { code: '42501', message: `permission denied for table ${t}` } }
         if (t === 'culture_catalog' && rows.some(r => [...d.costs, ...d.time_entries].some((x: Row) => x.culture_id === r.id))) {
           return { data: null, error: { code: '23503', message: 'Cette culture porte des dépenses ou du temps saisi (on delete restrict).' } }
@@ -770,6 +780,8 @@ async function rpc(fn: string, args: Row = {}): Promise<Result> {
   if (fn === 'enregistrer_vente') return venteAvecLignes(args.p_sale, args.p_lines)
   const rpc017 = rpcCaisseDemo(fn, args, { db: d as any, me: me.id, uuid, maintenant: () => new Date().toISOString() })  // migration 017
   if (rpc017) return rpc017
+  const rpc018 = rpcEspecesDemo(fn, args, { db: d as any, me: me.id, uuid, maintenant: () => new Date().toISOString() })  // migration 018
+  if (rpc018) return rpc018
   const rpc012 = await rpcGestionDemo(fn, args, d as any, me.id, q)  // migration 012
   if (rpc012) return rpc012
   const rpc016 = rpcSaisonsDemo(fn, args, d, isOwner, outilsSaisons())  // migration 016

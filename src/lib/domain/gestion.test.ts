@@ -4,7 +4,7 @@ import {
   depensesSansJustificatif, detecterSeparateur, empreinte, exportDepenses, extraireDateOcr, extraireFournisseurOcr,
   extraireMontantOcr, lireCsv, lireDateReleve, lireMontantReleve, mappageCompatible, moisGlissants, montantsDansLigne,
   nomFichierJustificatif, normaliserLibelle, piecesRapprochees, propositions, proposerMappage, recettesEncaissees,
-  caEtTvaParMois, ventesEncaisseNonCalculable,
+  caEtTvaParMois, ventesEncaisseNonCalculable, encaisseBancaire, resteVente,
   resteARapprocher, scoreRapprochement, soldeCompte, statutJustificatif, tresorerieParMois, ventesSansFacture,
   type Cible,
 } from './gestion'
@@ -196,6 +196,35 @@ describe('rapprochement', () => {
     ]
     expect(resteARapprocher(43500, liens)).toBe(13500)
     expect([...piecesRapprochees(liens)]).toEqual(['paiement:p1'])
+  })
+})
+
+describe('rapprochement des espèces (018)', () => {
+  it('un versement d’espèces se rapproche du dépôt, jamais d’un débit', () => {
+    const depot: Cible = { type: 'depot', id: 'd1', date: '2026-12-15', montant: 34500, libelle: 'Dépôt d’espèces Bordereau 42' }
+    expect(propositions({ date: '2026-12-16', reste: 34500, label: 'VERSEMENT ESPECES' }, [depot], new Set()).map(p => p.cible.id)).toEqual(['d1'])
+    expect(scoreRapprochement({ date: '2026-12-16', reste: -34500, label: 'x' }, { ...depot, montant: -34500 })).toBeNull()
+    expect(propositions({ date: '2026-12-16', reste: 34500, label: 'x' }, [depot], new Set(['depot:d1']))).toEqual([])
+  })
+
+  it('vente de fin de marché : seule la part hors espèces arrive en banque', () => {
+    const v = { total: '272.73', total_ttc: '300.00' }
+    expect(encaisseBancaire(v, 20000)).toBe(10000)
+    expect(encaisseBancaire(v, 30000)).toBe(0)
+    expect(encaisseBancaire(v, null)).toBe(30000)
+    expect(encaisseBancaire({ total: 10, total_ttc: null }, 0)).toBeNull()
+  })
+
+  it('une vente se rapproche de plusieurs mouvements : reste = encaissé − liens actifs', () => {
+    const liens = [
+      { sale_id: 'v', amount: '60.00', annule_le: null },
+      { sale_id: 'v', amount: 30, annule_le: '2026-12-01T00:00:00Z' },
+      { sale_id: 'w', amount: 5, annule_le: null },
+    ]
+    expect(resteVente(10000, 'v', liens)).toBe(4000)
+    // les ventes ne sont jamais « prises » : le reste décide
+    expect([...piecesRapprochees([{ transaction_id: 't', kind: 'vente', cost_id: null, payment_id: null, sale_id: 'v', amount: 60, annule_le: null },
+      { transaction_id: 't', kind: 'depot', cost_id: null, payment_id: null, sale_id: null, depot_id: 'd', amount: 60, annule_le: null }])]).toEqual(['depot:d'])
   })
 })
 
