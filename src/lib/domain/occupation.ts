@@ -36,7 +36,11 @@ export interface PlancheSurface {
 const EPSILON_M2 = 1e-9
 
 export function periodeOccupation(p: Pick<PlantingOccupation, 'id' | 'date_semis' | 'date_plantation' | 'date_fin' | 'semis_direct' | 'cycle' | 'arrachee_le'>): Intervalle {
-  const debut = p.semis_direct ? p.date_semis : p.date_plantation
+  // La planche est occupée à partir de la mise en place au champ (date_plantation,
+  // calculée par la base : semis + jours en cellule, ou date saisie pour un plant
+  // acheté). Le drapeau `semis_direct` du catalogue dit seulement que le semis
+  // direct est POSSIBLE : il ne décide pas de la date d'occupation.
+  const debut = p.date_plantation || p.date_semis
   if (!debut || (!p.date_fin && !p.arrachee_le && (p.cycle ?? 'annuelle') === 'annuelle')) {
     throw new Error(`Plantation ${p.id} : dates incomplètes, occupation non calculable`)
   }

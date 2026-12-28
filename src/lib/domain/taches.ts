@@ -39,7 +39,7 @@ const ORDRE_KIND: Record<TaskKind, number> = {
 export type PlantingTaches = Pick<PlantingFull,
   'id' | 'season_id' | 'planche_id' | 'culture_name' | 'date_semis' | 'date_plantation' | 'date_recolte'
   | 'semis_direct' | 'pincer' | 'filet'
-> & Partial<Pick<PlantingFull, 'planche_name' | 'garden_name' | 'season_name' | 'date_fin' | 'cycle' | 'arrachee_le'>>
+> & Partial<Pick<PlantingFull, 'planche_name' | 'garden_name' | 'season_name' | 'date_fin' | 'cycle' | 'arrachee_le' | 'achat_plant'>>
 
 export type StoredTask = Pick<Task,
   'id' | 'season_id' | 'title' | 'kind' | 'due_date' | 'planting_id' | 'planche_id'
@@ -73,9 +73,18 @@ export function autoKey(kind: TaskKind, plantingId: string): string {
   return `${kind}:${plantingId}`
 }
 
-/** Date de mise en place au champ : la plantation, ou le semis pour un semis direct. */
-export function dateMiseEnPlace(p: Pick<PlantingTaches, 'semis_direct' | 'date_semis' | 'date_plantation'>): DateISO {
-  return p.semis_direct ? p.date_semis : p.date_plantation
+/** Date de mise en place au champ : la plantation calculée par la base. */
+export function dateMiseEnPlace(p: Pick<PlantingTaches, 'date_semis' | 'date_plantation'>): DateISO {
+  return p.date_plantation || p.date_semis
+}
+
+/**
+ * Semé directement au champ : aucun passage en cellule (plantation = semis) et
+ * pas un plant acheté. Le drapeau `semis_direct` du catalogue ne dit que la
+ * POSSIBILITÉ du semis direct.
+ */
+export function estSemisDirect(p: Pick<PlantingTaches, 'date_semis' | 'date_plantation' | 'achat_plant'>): boolean {
+  return !p.achat_plant && (!p.date_plantation || p.date_plantation === p.date_semis)
 }
 
 /** Toutes les tâches du plan d'une plantation, sans filtre de date. */
@@ -92,9 +101,10 @@ export function tachesDUnePlantation(p: PlantingTaches): Tache[] {
   })
   const miseEnPlace = dateMiseEnPlace(p)
   const out: Tache[] = []
-  if (!p.semis_direct) out.push(mk('semis', `Semer ${p.culture_name} en cellules`, p.date_semis))
+  const direct = estSemisDirect(p)
+  if (!direct && !p.achat_plant) out.push(mk('semis', `Semer ${p.culture_name} en cellules`, p.date_semis))
   out.push(mk('plantation',
-    p.semis_direct ? `Semer ${p.culture_name} au champ (semis direct)` : `Planter ${p.culture_name}`,
+    direct ? `Semer ${p.culture_name} au champ (semis direct)` : `Planter ${p.culture_name}${p.achat_plant ? ' (plant acheté)' : ''}`,
     miseEnPlace))
   if (p.filet) out.push(mk('tuteurage', `Poser le filet de tuteurage : ${p.culture_name}`,
     ajouterJours(miseEnPlace, JOURS_FILET_APRES_PLANTATION)))

@@ -46,8 +46,14 @@ function datesProjet(date: string, c: Cycle, achatPlant: boolean) {
   const plantation = ajouterJours(date, achatPlant ? 0 : c.jc)
   const recolte = premiereRecolte({ jours_champ: c.jch, cycle: c.cycle, debut_floraison: c.floraison, delai_premiere_floraison_jours: c.delai }, plantation)
   const fin = recolte ? ajouterJours(recolte, c.jr) : null
-  return { plantation, recolte, fin }
+  return { semis: date, plantation, recolte, fin, achatPlant }
 }
+
+/** Nombre de jours entre deux dates ISO (jours civils, sans fuseau). */
+function ecartJours(a: string, b: string): number {
+  return Math.round((Date.UTC(+b.slice(0, 4), +b.slice(5, 7) - 1, +b.slice(8, 10)) - Date.UTC(+a.slice(0, 4), +a.slice(5, 7) - 1, +a.slice(8, 10))) / 86400000)
+}
+const nbJ = (n: number) => `${n} jour${n > 1 ? 's' : ''}`
 
 type Projet = { id: string; dateSemis: string; surface: number; cycle: Cycle | null; cultureName: string; achatPlant: boolean; arracheeLe?: string | null }
 
@@ -112,8 +118,10 @@ function jusquA(p: PlantingFull, anneeRef: number) {
 }
 
 // ─── Aperçu des dates calculées ─────────────────────
-function DatesPreview({ title, plantation, recolte, fin, vivace, compact, delaiNonConfirme }: {
+function DatesPreview({ title, plantation, recolte, fin, vivace, compact, delaiNonConfirme, isos }: {
   title: string; plantation: string; recolte: string | null; fin: string | null; vivace?: boolean; compact?: boolean; delaiNonConfirme?: boolean
+  /** Dates ISO du projet : servent à afficher la durée de chaque phase. */
+  isos?: { semis: string; plantation: string; recolte: string | null; fin: string | null; achatPlant: boolean } | null
 }) {
   // Sans début de floraison (vivace, bisannuelle) : aucune date de récolte, jamais devinée
   if (!recolte || !fin) {
@@ -127,15 +135,21 @@ function DatesPreview({ title, plantation, recolte, fin, vivace, compact, delaiN
   const alerte = delaiNonConfirme && (
     <p className="mt-1 text-xs font-medium text-warning">Délai avant 1re floraison à confirmer : calculé avec 0 jour (prochaine floraison après la plantation).</p>
   )
-  const items = [
-    { l: 'Plantation', v: plantation, c: 'bg-phase-champ' },
-    { l: vivace ? '1re récolte' : 'Début récolte', v: recolte, c: 'bg-phase-recolte' },
+  // Durée de chaque phase, lue sur les dates elles-mêmes (donc toujours cohérente avec elles)
+  const jCellule = isos ? ecartJours(isos.semis, isos.plantation) : null
+  const jChamp = isos && isos.recolte ? ecartJours(isos.plantation, isos.recolte) : null
+  const jRecolte = isos && isos.recolte && isos.fin ? ecartJours(isos.recolte, isos.fin) : null
+  const items: { l: string; v: string; c: string; d?: string }[] = [
+    ...(isos ? [{ l: isos.achatPlant ? 'Plant acheté' : 'Semis', v: formatJourMois(isos.semis, Number(isos.semis.slice(0, 4))), c: 'bg-phase-cellule',
+      d: isos.achatPlant ? 'pas de cellule' : jCellule === 0 ? 'semis direct au champ' : `${nbJ(jCellule!)} en cellule` }] : []),
+    { l: 'Plantation', v: plantation, c: 'bg-phase-champ', d: jChamp !== null ? `${nbJ(jChamp)} au champ avant récolte` : undefined },
+    { l: vivace ? '1re récolte' : 'Début récolte', v: recolte, c: 'bg-phase-recolte', d: jRecolte !== null ? `${nbJ(jRecolte)} de récolte` : undefined },
     { l: vivace ? 'Fin 1re récolte' : 'Fin récolte', v: fin, c: 'bg-phase-recolte/60' },
   ]
   if (compact) {
     return (
       <p className="num flex flex-wrap items-center gap-x-1.5 text-xs text-fg-muted">
-        {items.map((x, i) => <span key={x.l}>{i > 0 && <ArrowRight className="mr-1.5 inline h-3 w-3 text-fg-subtle" aria-hidden />}{x.l} <strong className="text-fg">{x.v}</strong></span>)}
+        {items.map((x, i) => <span key={x.l}>{i > 0 && <ArrowRight className="mr-1.5 inline h-3 w-3 text-fg-subtle" aria-hidden />}{x.l} <strong className="text-fg">{x.v}</strong>{x.d ? ` (${x.d})` : ''}</span>)}
         {vivace && <span>, puis chaque année jusqu’à l’arrachage</span>}
         {alerte}
       </p>
@@ -146,12 +160,13 @@ function DatesPreview({ title, plantation, recolte, fin, vivace, compact, delaiN
       <p className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold text-fg">
         <CalendarCheck className="h-3.5 w-3.5 text-primary" aria-hidden />{title}
       </p>
-      <ol className="grid grid-cols-3 gap-2 text-center text-xs">
+      <ol className={cn('grid gap-2 text-center text-xs', items.length === 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3')}>
         {items.map(x => (
           <li key={x.l} className="rounded-lg bg-surface px-2 py-2 ring-1 ring-border">
             <span className={cn('mx-auto mb-1.5 block h-1 w-6 rounded-full', x.c)} aria-hidden />
             <span className="block text-fg-subtle">{x.l}</span>
             <strong className="mt-0.5 block font-semibold text-fg">{x.v}</strong>
+            {x.d && <span className="mt-1 block text-[0.68rem] text-fg-muted">{x.d}</span>}
           </li>
         ))}
       </ol>
@@ -408,7 +423,7 @@ function EditPlantingFormContenu({ planting, ctx, onClose, onDupliquer }: { plan
         semisSuggere={v.semisSuggere} dateSemis={dateSemis} onUseDate={setDateSemis} today={today} />
       <AlertePepiniere controle={controlePep} culture={cultureName} />
 
-      {v.dates && <DatesPreview title="Dates recalculées" vivace={vivace} delaiNonConfirme={delaiAConfirmer(cat ?? planting)} plantation={formatJourMois(v.dates.plantation, anneeRef)} recolte={fmtDate(v.dates.recolte, anneeRef)} fin={fmtDate(v.dates.fin, anneeRef)} />}
+      {v.dates && <DatesPreview title="Dates recalculées" isos={v.dates} vivace={vivace} delaiNonConfirme={delaiAConfirmer(cat ?? planting)} plantation={formatJourMois(v.dates.plantation, anneeRef)} recolte={fmtDate(v.dates.recolte, anneeRef)} fin={fmtDate(v.dates.fin, anneeRef)} />}
 
       <SurchargesProduction culture={cat} prixTxt={prixTxt} rendTxt={rendTxt} onPrix={setPrixTxt} onRend={setRendTxt}
         prix={prix} rendement={rendement} estimation={estimation} vivace={vivace} />
@@ -564,7 +579,7 @@ export function DuplicatePlantingForm({ source, ctx, onClose }: { source: Planti
       </div>
 
       <ChoixSaison ctx={ctx} dateRecolte={v.dates?.recolte ?? null} value={seasonId} onChange={setSeasonId} />
-      {v.dates && <DatesPreview title="Dates de la succession" vivace={vivace} delaiNonConfirme={cat ? delaiAConfirmer(cat) : false} plantation={formatJourMois(v.dates.plantation, anneeRef)} recolte={fmtDate(v.dates.recolte, anneeRef)} fin={fmtDate(v.dates.fin, anneeRef)} />}
+      {v.dates && <DatesPreview title="Dates de la succession" isos={v.dates} vivace={vivace} delaiNonConfirme={cat ? delaiAConfirmer(cat) : false} plantation={formatJourMois(v.dates.plantation, anneeRef)} recolte={fmtDate(v.dates.recolte, anneeRef)} fin={fmtDate(v.dates.fin, anneeRef)} />}
       <AvertissementSaisie projetId="projet:succession" conflits={v.conflits} plancheM2={v.plancheM2} surface={surfaceM2} libre={v.libre}
         semisSuggere={v.semisSuggere} dateSemis={dateSemis} onUseDate={setDateSemis} today={today} />
       <AlertePepiniere controle={controlePep} culture={cultureName} />
@@ -716,7 +731,7 @@ export function AddPlantingForm({ plancheId, ctx, onClose }: { plancheId: string
                   <div className="pb-3"><CaseAchatPlant checked={l.achatPlant} onChange={b => maj(l.cultureId, { achatPlant: b })} /></div>
                 </div>
                 <ChoixSaison ctx={ctx} dateRecolte={v.dates?.recolte ?? null} value={l.seasonId} onChange={id => maj(l.cultureId, { seasonId: id })} />
-                {v.dates && <DatesPreview compact title="" vivace={vivace} delaiNonConfirme={delaiAConfirmer(c)} plantation={formatJourMois(v.dates.plantation, anneeRef)} recolte={fmtDate(v.dates.recolte, anneeRef)} fin={fmtDate(v.dates.fin, anneeRef)} />}
+                {v.dates && <DatesPreview compact title="" isos={v.dates} vivace={vivace} delaiNonConfirme={delaiAConfirmer(c)} plantation={formatJourMois(v.dates.plantation, anneeRef)} recolte={fmtDate(v.dates.recolte, anneeRef)} fin={fmtDate(v.dates.fin, anneeRef)} />}
                 <AvertissementSaisie projetId={projetId(l.cultureId)} conflits={v.conflits} plancheM2={v.plancheM2} surface={l.surface} libre={v.libre}
                   semisSuggere={v.semisSuggere} dateSemis={l.dateSemis} onUseDate={d => maj(l.cultureId, { dateSemis: d })} today={today} />
                 <AlertePepiniere controle={controlesPep.get(l.cultureId) ?? null} culture={c.name} />
